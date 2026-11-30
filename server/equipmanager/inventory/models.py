@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import connection, models
 from django.db.models import CheckConstraint, Q, UniqueConstraint
 from django.db.models.functions import Lower, Trim
 
@@ -64,6 +64,42 @@ class EquipmentType(models.Model):
         return self.name
 
 
+ASSET_IDENTIFIER_SEQUENCE = "inventory_asset_identifier_seq"
+ASSET_IDENTIFIER_PREFIX = "EMS-"
+
+
+def format_asset_identifier(number):
+    return f"{ASSET_IDENTIFIER_PREFIX}{number:06d}"
+
+
+def reserve_asset_identifiers(count):
+    """Return `count` new Asset IDs such as EMS-000123, in ascending order.
+
+    Numbers come from a PostgreSQL sequence, so concurrent requests never get
+    the same value. Numbers whose ID is already used (ignoring case) are skipped.
+    """
+    identifiers = []
+    with connection.cursor() as cursor:
+        while len(identifiers) < count:
+            cursor.execute(
+                "SELECT nextval(%s) FROM generate_series(1, %s)",
+                [ASSET_IDENTIFIER_SEQUENCE, count - len(identifiers)],
+            )
+            candidates = [
+                format_asset_identifier(number)
+                for number in sorted(row[0] for row in cursor.fetchall())
+            ]
+            taken = set(
+                Asset.objects.annotate(identifier_lower=Lower("asset_identifier"))
+                .filter(identifier_lower__in=[value.lower() for value in candidates])
+                .values_list("identifier_lower", flat=True)
+            )
+            identifiers.extend(
+                value for value in candidates if value.lower() not in taken
+            )
+    return identifiers
+
+
 class Asset(models.Model):
     class Status(models.TextChoices):
         AVAILABLE = "Available", "Available"
@@ -80,6 +116,7 @@ class Asset(models.Model):
     )
     asset_identifier = models.CharField(max_length=100)
     name = models.CharField(max_length=255)
+    serial_number = models.CharField(max_length=100, blank=True, default="")
     acquisition_date = models.DateField(null=True, blank=True)
     status = models.CharField(
         max_length=20,
@@ -107,7 +144,10 @@ class Asset(models.Model):
 
     def save(self, *args, **kwargs):
         self.asset_identifier = normalize_text(self.asset_identifier)
+        if not self.asset_identifier:
+            self.asset_identifier = reserve_asset_identifiers(1)[0]
         self.name = normalize_text(self.name)
+        self.serial_number = normalize_text(self.serial_number)
         super().save(*args, **kwargs)
 
     def __str__(self):

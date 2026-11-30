@@ -5,6 +5,7 @@ export interface AssetRecord {
   asset_id: number
   asset_identifier: string
   name: string
+  serial_number: string
   acquisition_date: string | null
   status: 'Available' | 'On_Loan' | 'Under_Maintenance' | 'Retired'
   equipment_type: {
@@ -53,8 +54,8 @@ export interface EquipmentTypeOption {
 }
 
 export interface AssetCreation {
-  asset_identifier: string
   name: string
+  serial_number: string
   equipment_type_id: number
   acquisition_date: string | null
 }
@@ -219,7 +220,7 @@ export async function fetchAllAssets(
   return [firstPage, ...otherPages].flatMap((page) => page.results)
 }
 
-export type AssetUpdate = Pick<AssetRecord, 'name' | 'acquisition_date'>
+export type AssetUpdate = Pick<AssetRecord, 'name' | 'serial_number' | 'acquisition_date'>
 
 export async function updateAsset(
   assetId: number,

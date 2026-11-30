@@ -20,6 +20,7 @@ const assets: AssetRecord[] = Array.from({ length: 25 }, (_, index) => ({
   asset_id: index + 1,
   asset_identifier: `A-${String(index + 1).padStart(2, '0')}`,
   name: `Asset ${index + 1}`,
+  serial_number: '',
   acquisition_date: null,
   status: 'Available',
   equipment_type: index < 15 ? drills : multimeters,

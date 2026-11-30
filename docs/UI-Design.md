@@ -152,7 +152,6 @@ Until the team decides, build what database.md supports and leave the extra desi
 
 | Design shows | Docs currently say | Until decided |
 | --- | --- | --- |
-| Serial Number on assets | No such field | Leave the field out |
 | Required certifications typed on each asset | Certifications belong to the **equipment type** | Show the type's certifications read-only on the asset |
 | Overall borrower eligibility (Eligible/Ineligible) and a per-term eligible-borrowers import | Checkout enforces damage and overdue standing; certification verification is pending | Borrower details display damage-based eligibility separately; do not imply full certification eligibility |
 | Reviewed damage incidents, warning count, edit, and resolution | Persistent `DamageFlag` history and edit audit are implemented; `negligent_damage_flag` remains a separate legacy boolean | Show unresolved reviewed incidents and resolved history; only unresolved incidents count toward damage-based warnings |
@@ -162,8 +161,7 @@ Until the team decides, build what database.md supports and leave the extra desi
 | Borrower last name required | Last name optional | Optional |
 | Return marked Damaged has no maintenance option | Return may go straight to maintenance if damaged | Ask the PO before building returns |
 | No Categories or Equipment Types pages; they are created inline from the asset form | Category and type names must be managed, archived, and restored | Create categories and types inline from the Add Asset modal ("+ Create New Category" and "+ Create New Equipment Type"). Demo frontend routes remain removed; source components and APIs are retained. The final management, archive, and restore screens remain pending. |
-| Add Asset form has no Asset ID field | `asset_identifier` is required and unique | Keep the Asset ID field in the form |
-| Category and equipment type can be changed on an existing asset | The asset edit API accepts `name` and `acquisition_date` only | Show category and type read-only in the details modal |
+| Category and equipment type can be changed on an existing asset | The asset edit API accepts `name`, `serial_number`, and `acquisition_date` only | Show category and type read-only in the details modal |
 | Asset search matches ID or name | The API's `search` matches the Asset ID or name | Decided: search by ID or name |
 | Assets page has View by (category, type), a Filters popover (category, type, status), and Include Archived | The asset list filters by category and equipment type, not status, and returns active assets only | View by groups assets in the frontend. Filters has category and equipment type only. Show Include Archived disabled |
 
@@ -209,4 +207,4 @@ Import Records says spreadsheet import is not available yet. Export Records show
 Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,
 prevents duplicate requests, and shows a success or error message. The prototype's other
-export types, date range inputs, and the Serial Number column are not built.
+export types and date range inputs are not built.
