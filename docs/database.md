@@ -220,6 +220,7 @@ is required.
 1. Starting maintenance requires an asset with no active loan or open maintenance record. The asset must be `Available` for ordinary maintenance or already `Under_Maintenance` with its latest loan completed as `Damaged`. Create the open record and set or retain `Under_Maintenance` in one transaction.
 2. Only one maintenance record can be open for an asset; completing it fills `end_date` and makes the asset `Available` unless a separate permitted transition is needed.
 3. Retirement makes an asset unavailable for checkout. Reactivation is an explicit authorized operation; do not confuse retirement with soft deletion.
+   Retirement is allowed only from `Available` with no open loan or maintenance record; completing maintenance can also retire. Reactivation sets `Retired` to `Available`. Both change only `status`.
 4. Use `transaction.atomic()` and row locks (`select_for_update()`) for checkout, return, maintenance, retirement, and reactivation to guard concurrent requests. Also retain database unique constraints.
 
 ### Naming, deletion, and restoration
