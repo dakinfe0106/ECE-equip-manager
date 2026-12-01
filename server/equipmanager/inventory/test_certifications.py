@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from rest_framework.test import APIClient
 
-from .models import Certification
+from .models import Asset, Category, Certification, EquipmentType
 
 
 @pytest.fixture
@@ -28,6 +28,12 @@ def faculty_client(db):
     client = APIClient()
     client.force_authenticate(user=user)
     return client
+
+
+@pytest.fixture
+def equipment_type(db):
+    category = Category.objects.create(name="Tools")
+    return EquipmentType.objects.create(category=category, name="Power tools")
 
 
 def test_certification_catalog_lists_and_creates_names(technician_client):
@@ -90,3 +96,103 @@ def test_certification_catalog_requires_authentication_and_limits_writes(
 
     assert response.status_code == 403
     assert not Certification.objects.filter(name="Faculty certification").exists()
+
+
+def test_equipment_type_requirements_can_be_replaced_and_cleared(
+    technician_client,
+    equipment_type,
+):
+    whmis = Certification.objects.create(name="WHMIS")
+    lab_safety = Certification.objects.create(name="Lab Safety")
+
+    updated = technician_client.put(
+        f"/api/equipment-types/{equipment_type.type_id}/certifications/",
+        {"certification_ids": [whmis.certification_id, lab_safety.certification_id]},
+        format="json",
+    )
+
+    assert updated.status_code == 200
+    assert updated.data["required_certifications"] == [
+        {"certification_id": lab_safety.certification_id, "name": "Lab Safety"},
+        {"certification_id": whmis.certification_id, "name": "WHMIS"},
+    ]
+    assert technician_client.get(
+        f"/api/equipment-types/{equipment_type.type_id}/certifications/"
+    ).data == updated.data
+
+    cleared = technician_client.put(
+        f"/api/equipment-types/{equipment_type.type_id}/certifications/",
+        {"certification_ids": []},
+        format="json",
+    )
+
+    assert cleared.status_code == 200
+    assert cleared.data["required_certifications"] == []
+
+
+def test_equipment_type_requirements_reject_duplicate_and_unknown_certifications(
+    technician_client,
+    equipment_type,
+):
+    certification = Certification.objects.create(name="WHMIS")
+    url = f"/api/equipment-types/{equipment_type.type_id}/certifications/"
+
+    duplicate = technician_client.put(
+        url,
+        {
+            "certification_ids": [
+                certification.certification_id,
+                certification.certification_id,
+            ]
+        },
+        format="json",
+    )
+    unknown = technician_client.put(
+        url,
+        {"certification_ids": [certification.certification_id + 100]},
+        format="json",
+    )
+
+    assert duplicate.status_code == 400
+    assert duplicate.data["certification_ids"] == [
+        "Do not include the same certification more than once."
+    ]
+    assert unknown.status_code == 400
+    assert "certification_ids" in unknown.data
+    assert not equipment_type.certifications.exists()
+
+
+def test_faculty_can_view_but_cannot_change_equipment_type_requirements(
+    faculty_client,
+    equipment_type,
+):
+    certification = Certification.objects.create(name="WHMIS")
+
+    response = faculty_client.put(
+        f"/api/equipment-types/{equipment_type.type_id}/certifications/",
+        {"certification_ids": [certification.certification_id]},
+        format="json",
+    )
+
+    assert response.status_code == 403
+    assert not equipment_type.certifications.exists()
+
+
+def test_asset_response_includes_equipment_type_requirements(
+    technician_client,
+    equipment_type,
+):
+    certification = Certification.objects.create(name="Lab Safety")
+    equipment_type.certifications.add(certification)
+    asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="TOOL-001",
+        name="Test meter",
+    )
+
+    response = technician_client.get(f"/api/assets/{asset.asset_id}/")
+
+    assert response.status_code == 200
+    assert response.data["equipment_type"]["required_certifications"] == [
+        {"certification_id": certification.certification_id, "name": "Lab Safety"}
+    ]

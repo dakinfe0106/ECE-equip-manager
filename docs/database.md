@@ -127,7 +127,7 @@ checkout expiry checks are implemented.
 
 ### TypeCertification
 
-Documented for Issue #107; equipment-type requirements are not implemented yet.
+Implemented in `inventory` migration `0005_equipment_type_certifications`.
 
 | Column           | Type   | Nullable | Constraints/default                |
 | ---------------- | ------ | -------- | ---------------------------------- |
@@ -203,7 +203,7 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 ### Checkout and return
 
-1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. The Certification catalog is implemented; TypeCertification and BorrowerCertification, plus certification-based checkout checks, remain pending Issues #107 and #104. Issue #104's optional expiry-date requirement also needs an agreed schema change; the current schema has no expiry column.
+1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. Certification and TypeCertification are implemented; BorrowerCertification and certification-based checkout checks remain pending Issue #104. Issue #104's optional expiry-date requirement also needs an agreed schema change; the current schema has no expiry column.
 2. The asset, its equipment type, and its category must not be soft-deleted. An asset must be `Available` to be checked out; `Retired` assets require explicit reactivation first.
 3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it records the return date and condition atomically with the asset status. Intact returns set `Available`. Damaged returns set `Under_Maintenance` and hand off to maintenance-record creation.
 4. A borrower who later becomes ineligible may keep and return an existing loan, but may not start new loans.

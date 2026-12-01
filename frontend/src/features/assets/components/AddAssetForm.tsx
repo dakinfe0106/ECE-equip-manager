@@ -9,6 +9,7 @@ import {
   fetchCategories,
   fetchCertifications,
   fetchEquipmentTypes,
+  updateEquipmentTypeCertifications,
   type CategoryOption,
   type AssetRecord,
   type CertificationOption,
@@ -56,9 +57,12 @@ export default function AddAssetForm({
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [equipmentTypes, setEquipmentTypes] = useState<EquipmentTypeOption[]>([])
   const [certifications, setCertifications] = useState<CertificationOption[]>([])
+  const [selectedCertificationIds, setSelectedCertificationIds] = useState<number[]>([])
+  const [savedCertificationIds, setSavedCertificationIds] = useState<number[]>([])
   const [newCertificationName, setNewCertificationName] = useState('')
   const [isLoadingCertifications, setIsLoadingCertifications] = useState(true)
   const [isCreatingCertification, setIsCreatingCertification] = useState(false)
+  const [isSavingRequirements, setIsSavingRequirements] = useState(false)
   const [certificationError, setCertificationError] = useState('')
   const [certificationSuccess, setCertificationSuccess] = useState('')
   const [isLoadingCategories, setIsLoadingCategories] = useState(true)
@@ -69,6 +73,12 @@ export default function AddAssetForm({
   const isCreatingCategory = categoryId === createNew
   // A new category has no equipment types yet, so it always needs a new one too.
   const isCreatingType = isCreatingCategory || equipmentTypeId === createNew
+  const hasUnsavedRequirements =
+    !isCreatingType
+    && (
+      selectedCertificationIds.length !== savedCertificationIds.length
+      || selectedCertificationIds.some((id) => !savedCertificationIds.includes(id))
+    )
 
   useEffect(() => {
     let isCurrent = true
@@ -130,6 +140,16 @@ export default function AddAssetForm({
 
   function chooseEquipmentType(nextTypeId: string) {
     setEquipmentTypeId(nextTypeId)
+    setCertificationError('')
+    setCertificationSuccess('')
+
+    const equipmentType = equipmentTypes.find(
+      (item) => item.type_id === Number(nextTypeId),
+    )
+    const requiredIds =
+      equipmentType?.required_certifications?.map((certification) => certification.certification_id) ?? []
+    setSelectedCertificationIds(requiredIds)
+    setSavedCertificationIds(requiredIds)
   }
 
   async function handleCreateCertification() {
@@ -147,12 +167,43 @@ export default function AddAssetForm({
       setCertifications((current) =>
         [...current, certification].sort((a, b) => a.name.localeCompare(b.name)),
       )
+      setSelectedCertificationIds((current) =>
+        current.includes(certification.certification_id)
+          ? current
+          : [...current, certification.certification_id],
+      )
       setNewCertificationName('')
       setCertificationSuccess(`${certification.name} was added to the certification list.`)
     } catch (createError: unknown) {
       setCertificationError(getErrorMessage(createError))
     } finally {
       setIsCreatingCertification(false)
+    }
+  }
+
+  async function handleSaveRequirements() {
+    if (!equipmentTypeId || isCreatingType) return
+
+    setCertificationError('')
+    setCertificationSuccess('')
+    setIsSavingRequirements(true)
+    try {
+      const updatedType = await updateEquipmentTypeCertifications(
+        Number(equipmentTypeId),
+        selectedCertificationIds,
+      )
+      setEquipmentTypes((current) =>
+        current.map((item) => item.type_id === updatedType.type_id ? updatedType : item),
+      )
+      const updatedIds =
+        updatedType.required_certifications?.map((certification) => certification.certification_id) ?? []
+      setSelectedCertificationIds(updatedIds)
+      setSavedCertificationIds(updatedIds)
+      setCertificationSuccess(`Requirements for ${updatedType.name} were saved.`)
+    } catch (updateError: unknown) {
+      setCertificationError(getErrorMessage(updateError))
+    } finally {
+      setIsSavingRequirements(false)
     }
   }
 
@@ -188,6 +239,21 @@ export default function AddAssetForm({
         setEquipmentTypes((current) => [...current, equipmentType])
         setEquipmentTypeId(String(equipmentType.type_id))
         setNewTypeName('')
+        if (selectedCertificationIds.length > 0) {
+          const updatedType = await updateEquipmentTypeCertifications(
+            equipmentType.type_id,
+            selectedCertificationIds,
+          )
+          setEquipmentTypes((current) =>
+            current.map((item) => item.type_id === updatedType.type_id ? updatedType : item),
+          )
+          const updatedIds =
+            updatedType.required_certifications?.map((certification) => certification.certification_id) ?? []
+          setSelectedCertificationIds(updatedIds)
+          setSavedCertificationIds(updatedIds)
+        } else {
+          setSavedCertificationIds([])
+        }
       }
 
       const asset = await createAsset({
@@ -280,6 +346,10 @@ export default function AddAssetForm({
                 setCategoryId(nextCategoryId)
                 setEquipmentTypes([])
                 setEquipmentTypeId('')
+                setSelectedCertificationIds([])
+                setSavedCertificationIds([])
+                setCertificationError('')
+                setCertificationSuccess('')
                 setIsLoadingTypes(Boolean(nextCategoryId) && nextCategoryId !== createNew)
                 setError('')
               }}
@@ -413,6 +483,55 @@ export default function AddAssetForm({
             {certificationSuccess && <p className="add-asset__message add-asset__message--success" role="status">{certificationSuccess}</p>}
           </section>
 
+          {(isCreatingType || equipmentTypeId) && (
+            <section
+              className="add-asset__field add-asset__certifications"
+              aria-labelledby="required-certifications-title"
+            >
+              <h3 id="required-certifications-title">Required certifications</h3>
+              <p>These qualifications will be required for every asset of this equipment type.</p>
+              {isLoadingCertifications ? (
+                <p role="status">Loading certifications…</p>
+              ) : certifications.length === 0 ? (
+                <p>No certifications have been created yet.</p>
+              ) : (
+                <div className="add-asset__certification-list">
+                  {certifications.map((certification) => (
+                    <label key={certification.certification_id}>
+                      <input
+                        type="checkbox"
+                        checked={selectedCertificationIds.includes(certification.certification_id)}
+                        onChange={(event) => {
+                          setSelectedCertificationIds((current) =>
+                            event.target.checked
+                              ? [...current, certification.certification_id]
+                              : current.filter((id) => id !== certification.certification_id),
+                          )
+                          setCertificationError('')
+                          setCertificationSuccess('')
+                        }}
+                      />
+                      {certification.name}
+                    </label>
+                  ))}
+                </div>
+              )}
+              {hasUnsavedRequirements && (
+                <div className="add-asset__requirements-actions">
+                  <p role="status">Save requirement changes before adding the asset.</p>
+                  <button
+                    className="add-asset__button add-asset__button--secondary"
+                    type="button"
+                    disabled={isSavingRequirements}
+                    onClick={handleSaveRequirements}
+                  >
+                    {isSavingRequirements ? 'Saving…' : 'Save requirements'}
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
           <div className="add-asset__field">
             <label htmlFor="acquisition-date">Acquisition date</label>
             <input
@@ -468,7 +587,12 @@ export default function AddAssetForm({
           <button
             className="add-asset__button add-asset__button--primary"
             type="submit"
-            disabled={isSubmitting || isLoadingCategories}
+            disabled={
+              isSubmitting
+              || isLoadingCategories
+              || isSavingRequirements
+              || hasUnsavedRequirements
+            }
           >
             {isSubmitting ? 'Saving…' : isModal ? 'Save Asset' : 'Submit Asset'}
           </button>

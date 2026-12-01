@@ -1,5 +1,6 @@
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import generics, status
@@ -23,6 +24,7 @@ from .serializers import (
     CategorySummarySerializer,
     CertificationCreateSerializer,
     CertificationSerializer,
+    EquipmentTypeCertificationRequirementsSerializer,
     EquipmentTypeCreateSerializer,
     EquipmentTypeLookupSerializer,
     EquipmentTypeSerializer,
@@ -215,7 +217,37 @@ class EquipmentTypeLookupList(generics.ListCreateAPIView):
 
             equipment_types = equipment_types.filter(category_id=category_id)
 
-        return equipment_types.select_related("category").order_by("type_id")
+        return (
+            equipment_types.select_related("category")
+            .prefetch_related("certifications")
+            .order_by("type_id")
+        )
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class EquipmentTypeCertificationRequirements(APIView):
+    queryset = EquipmentType.objects.all()
+    permission_classes = (InventoryRolePermissions,)
+
+    def get_queryset(self):
+        return EquipmentType.objects.filter(
+            is_deleted=False,
+            category__is_deleted=False,
+        ).select_related("category")
+
+    def get(self, request, pk):
+        equipment_type = get_object_or_404(self.get_queryset(), pk=pk)
+        return Response(EquipmentTypeLookupSerializer(equipment_type).data)
+
+    def put(self, request, pk):
+        equipment_type = get_object_or_404(self.get_queryset(), pk=pk)
+        serializer = EquipmentTypeCertificationRequirementsSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+        equipment_type.certifications.set(serializer.validated_data["certification_ids"])
+        equipment_type.refresh_from_db()
+        return Response(EquipmentTypeLookupSerializer(equipment_type).data)
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -232,6 +264,7 @@ class AssetListCreateAPIView(generics.ListCreateAPIView):
                 type__category__is_deleted=False,
             )
             .select_related("type__category")
+            .prefetch_related("type__certifications")
             .order_by("asset_id")
         )
 

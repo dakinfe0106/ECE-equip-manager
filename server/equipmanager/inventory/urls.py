@@ -35,6 +35,11 @@ urlpatterns = [
         views.EquipmentTypeLookupList.as_view(),
         name="equipment-type-list",
     ),
+    path(
+        "equipment-types/<int:pk>/certifications/",
+        views.EquipmentTypeCertificationRequirements.as_view(),
+        name="equipment-type-certifications",
+    ),
     path("assets/", views.AssetListCreateAPIView.as_view(), name="asset-list"),
     path("assets/export/", InventoryExport.as_view(), name="asset-export"),
     path(

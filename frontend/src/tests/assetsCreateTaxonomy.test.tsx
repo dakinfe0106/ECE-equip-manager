@@ -17,6 +17,7 @@ type EquipmentType = {
   description: string
   category_id: number
   category: Category
+  required_certifications?: Certification[]
 }
 
 let categories: Category[] = []
@@ -65,9 +66,23 @@ const server = setupServer(
       description: '',
       category_id: body.category_id,
       category,
+      required_certifications: [],
     }
     types.push(type)
     return HttpResponse.json(type, { status: 201 })
+  }),
+  http.put(`${apiBaseUrl}/equipment-types/:typeId/certifications/`, async ({ request, params }) => {
+    const body = (await request.json()) as { certification_ids: number[] }
+    posts.push({
+      path: `equipment-types/${params.typeId}/certifications`,
+      body,
+      csrf: request.headers.get('X-CSRFToken'),
+    })
+    const type = types.find((item) => item.type_id === Number(params.typeId))!
+    type.required_certifications = certifications.filter((item) =>
+      body.certification_ids.includes(item.certification_id),
+    )
+    return HttpResponse.json(type)
   }),
   http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
     const body = (await request.json()) as {
@@ -116,7 +131,14 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 beforeEach(() => {
   const tools = { category_id: 1, name: 'Tools' }
   categories = [tools]
-  types = [{ type_id: 1, name: 'Drills', description: '', category_id: 1, category: tools }]
+  types = [{
+    type_id: 1,
+    name: 'Drills',
+    description: '',
+    category_id: 1,
+    category: tools,
+    required_certifications: [],
+  }]
   certifications = []
   posts = []
   assetCreateFailures = 0
@@ -181,6 +203,59 @@ describe('Add Asset with a new category or equipment type', () => {
     expect(posts[0]).toMatchObject({
       path: 'certifications',
       body: { name: 'WHMIS' },
+      csrf: 'test-token',
+    })
+  })
+
+  it('assigns a certification to a newly created equipment type', async () => {
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await user.selectOptions(categorySelect(), '1')
+    await screen.findByRole('option', { name: 'Drills' })
+    await user.selectOptions(typeSelect(), '__new__')
+    await user.type(screen.getByLabelText(/Equipment type name/), 'Saws')
+    await user.type(screen.getByLabelText('Add certification'), 'WHMIS')
+    await user.click(screen.getByRole('button', { name: 'Add certification' }))
+
+    const certificationCheckbox = await screen.findByLabelText('WHMIS')
+    expect((certificationCheckbox as HTMLInputElement).checked).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Save Asset' }))
+
+    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(posts.map((post) => post.path)).toEqual([
+      'certifications',
+      'equipment-types',
+      'equipment-types/21/certifications',
+      'assets',
+    ])
+    expect(posts[2].body).toEqual({ certification_ids: [30] })
+    expect(posts.every((post) => post.csrf === 'test-token')).toBe(true)
+  })
+
+  it('saves requirement changes for an existing equipment type before adding an asset', async () => {
+    const user = userEvent.setup()
+    certifications = [{ certification_id: 8, name: 'Lab Safety' }]
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await user.selectOptions(categorySelect(), '1')
+    await screen.findByRole('option', { name: 'Drills' })
+    await user.selectOptions(typeSelect(), '1')
+    await user.click(await screen.findByLabelText('Lab Safety'))
+
+    const saveAssetButton = screen.getByRole('button', { name: 'Save Asset' })
+    expect((saveAssetButton as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Save requirements' }))
+    expect(await screen.findByText('Requirements for Drills were saved.')).toBeTruthy()
+    expect((saveAssetButton as HTMLButtonElement).disabled).toBe(false)
+
+    await user.click(saveAssetButton)
+    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(posts[0]).toMatchObject({
+      path: 'equipment-types/1/certifications',
+      body: { certification_ids: [8] },
       csrf: 'test-token',
     })
   })

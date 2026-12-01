@@ -166,6 +166,19 @@
   font-size: 0.88rem;
 }
 
+.add-asset__certification-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.add-asset__certification-list input {
+  width: 1rem;
+  min-height: 1rem;
+  margin: 0;
+}
+
 .add-asset__certification-create > label {
   font-size: 0.85rem;
   font-weight: 600;
@@ -179,6 +192,20 @@
 
 .add-asset__certification-create input {
   flex: 1 1 180px;
+}
+
+.add-asset__requirements-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.add-asset__requirements-actions p {
+  margin: 0;
+  color: #a15c07;
+  font-size: 0.82rem;
 }
 
 .add-asset__required {

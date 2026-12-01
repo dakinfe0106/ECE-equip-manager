@@ -480,8 +480,10 @@ All endpoints live under `/api/` and end with a trailing slash.
 | GET | `/api/categories/<id>/equipment-types/` | Authenticated. Lists a category's active equipment types, ordered by `type_id`, for the retained category detail popup (no demo page route). Returns `404` for an unknown category. |
 | GET | `/api/certifications/` | Authenticated. Lists certification IDs and names ordered by name. |
 | POST | `/api/certifications/` | Technician or Administrator. Creates a trimmed, nonempty certification from `{name}`; names are unique ignoring case and duplicates return `400`. |
-| GET | `/api/equipment-types/` | Authenticated. Lists equipment types whose category is active, ordered by `type_id`. Supports `category_id` and `deleted` (`false` by default, `true`, or `all`). |
+| GET | `/api/equipment-types/` | Authenticated. Lists equipment types whose category is active, ordered by `type_id`, including each type's `required_certifications`. Supports `category_id` and `deleted` (`false` by default, `true`, or `all`). |
 | POST | `/api/equipment-types/` | Technician or Administrator. Creates an equipment type from `{name, category_id}` (optional `description`) in an active category. The name is unique within its category, ignoring case; a duplicate returns `400`. |
+| GET | `/api/equipment-types/<id>/certifications/` | Authenticated. Returns the equipment type and its `required_certifications`. |
+| PUT | `/api/equipment-types/<id>/certifications/` | Technician or Administrator. Replaces required certifications with `{certification_ids: [...]}`; an empty list clears requirements. |
 | GET | `/api/assets/` | Authenticated, paginated active assets; supports case-insensitive `search` across Asset ID and name, plus `category_id`, `equipment_type_id`, and stored-value `status` filters together. `/api/assets/lookup/` is an alias. The older `asset_identifier` parameter still works but matches the Asset ID only. |
 | GET | `/api/analytics/availability/` | Authenticated. Groups active assets by equipment type with counts for Available, On Loan, Under Maintenance, and Retired. Supports `category_id` and `equipment_type_id`; add `export=xlsx` to download the same filtered report as an Excel workbook. |
 | GET | `/api/analytics/years/` | Authenticated. Returns checkout years present in lending records plus the current configured year. |

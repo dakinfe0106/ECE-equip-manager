@@ -40,7 +40,7 @@ The sidebar has a **Workspace** group and, for Administrators only, an **Adminis
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
 - Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
-- **Certification catalog:** The Add Asset form displays the catalog and lets Technicians and Administrators add certification names. Equipment-type requirements are covered by Issue #107; borrower assignments and checkout verification remain pending integration with Issue #104.
+- **Certification requirements:** The Add Asset form displays the catalog and lets Technicians and Administrators add certification names and assign requirements to the selected or newly created equipment type. Borrower assignments and checkout verification remain pending integration with Issue #104.
 - **In-progress pages:** Users & Access displays "This page is still in progress." Navigation and direct page access follow the roles in the table above; these frontend guards do not replace backend authorization when those APIs are implemented.
 - **Sidebar:** the desktop sidebar follows the prototype at 248px, with the brand mark, Workspace links, administrator-only Administration group, and signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
 
