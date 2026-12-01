@@ -16,6 +16,7 @@ export type MaintenanceType = (typeof maintenanceTypes)[number]
 export type MaintenancePriority = 'Low' | 'Medium' | 'High' | 'Urgent'
 export type MaintenanceStatusFilter = 'all' | 'in_progress' | 'completed'
 export type MaintenanceStatus = 'In Progress' | 'Completed'
+export type MaintenanceOutcome = 'Available' | 'Retired'
 
 export const maintenanceTypeLabels: Record<MaintenanceType, string> = {
   Inspection: 'Inspection',
@@ -66,6 +67,12 @@ export interface MaintenanceCreation {
   maintenance_type: MaintenanceType
   priority: MaintenancePriority
   start_date: string
+}
+
+export interface MaintenanceUpdate {
+  technician_id?: number
+  maintenance_type?: MaintenanceType
+  priority?: MaintenancePriority
 }
 
 export class MaintenanceRequestError extends Error {
@@ -183,10 +190,11 @@ async function sendMaintenanceRequest<T>(
   url: string,
   action: string,
   body: object,
+  method = 'POST',
 ): Promise<T> {
   const csrfToken = await fetchCsrfToken()
   const response = await sessionFetch(url, {
-    method: 'POST',
+    method,
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
@@ -207,6 +215,37 @@ export function createMaintenanceRecord(
     `${apiBaseUrl}/maintenance-records/`,
     'Maintenance creation',
     record,
+  )
+}
+
+export function updateMaintenanceRecord(
+  recordId: number,
+  changes: MaintenanceUpdate,
+): Promise<MaintenanceRecord> {
+  return sendMaintenanceRequest(
+    `${apiBaseUrl}/maintenance-records/${recordId}/`,
+    'Maintenance update',
+    changes,
+    'PATCH',
+  )
+}
+
+export function completeMaintenanceRecord(
+  recordId: number,
+  endDate: string,
+  outcome: MaintenanceOutcome,
+): Promise<MaintenanceRecord> {
+  return sendMaintenanceRequest(
+    `${apiBaseUrl}/maintenance-records/${recordId}/complete/`,
+    'Maintenance completion',
+    { end_date: endDate, outcome },
+  )
+}
+
+export function technicianName(technician: MaintenanceTechnician): string {
+  return (
+    [technician.first_name, technician.last_name].filter(Boolean).join(' ')
+    || technician.username
   )
 }
 

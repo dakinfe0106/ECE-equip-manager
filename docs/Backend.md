@@ -16,18 +16,19 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 
 ## 1. Current state
 
-- `inventory` provides authenticated category and equipment-type lookups and creation, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Asset status remains server-controlled; newly created assets start as `Available`.
-- `lending` provides the documented `Borrower` model, authenticated list/detail endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/<borrower_id>/` returns identity, the separate legacy negligent-damage boolean, unresolved reviewed incident count, warning level, and damage-based eligibility. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Overall eligibility, overdue-loan restrictions, checkout enforcement, borrower creation/editing, and checkout/return/extension workflows remain pending integration.
+- `inventory` provides authenticated category and equipment-type lookups and creation, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type.
+- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. `GET /api/borrowers/<borrower_id>/` returns identity, `is_manual_enrollment`, the separate legacy negligent-damage boolean, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates borrower details (`first_name`, `last_name`). Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Checkout enforces overdue-loan and damage-based standing. Borrower detail still reports damage-based eligibility only; certification verification remains pending. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail endpoints and an active-technician lookup; creating a record updates asset status transactionally.
-- `lending` also provides `Loan` and read-only `GET /api/loans/` with the Issue #110 contract below. Checkout, return, and extension workflows remain unimplemented.
+- `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
 - `users.User(AbstractUser)` is the custom `AUTH_USER_MODEL`; its required `role` stores `TECHNICIAN`, `FACULTY`, or `ADMINISTRATOR`. Django admin creation/edit forms expose the role, and `createsuperuser` prompts for it through `REQUIRED_FIELDS`. Existing accounts receive `ADMINISTRATOR` in migration `users.0002`; new accounts have no default role. Role assignment does not grant staff/superuser flags or Django permissions.
 - DRF defaults are `SessionAuthentication` and `IsAuthenticated`. Inventory endpoints enforce the role policy in [database.md section 5](database.md#5-permissions-scope). The paginated asset list supports case-insensitive search across Asset ID and name, plus combined category and equipment-type filters.
+- Analytics endpoints are read-only and require an authenticated session. The report endpoints live with the owning data: inventory owns availability; lending owns utilization and borrowing activity. They return JSON by default and generate `.xlsx` files on the server with the pinned `openpyxl` dependency when `export=xlsx` is requested.
 - `/api/health/` is a plain Django view, so DRF authentication does not apply to it.
 - The `users` app provides CSRF, login, logout, and current-user endpoints for application-managed sessions (see [section 6](#6-authentication-endpoints)).
 
 ## 2. App layout
 
-### Issue #110: read-only loans contract
+### Issue #110: loan listing contract
 
 
 `GET /api/loans/` returns an unpaginated JSON array ordered by `loan_id`.
@@ -42,8 +43,7 @@ conditions are `Intact` or `Damaged`.
 
 
 The endpoint permits authenticated active Technicians and Administrators through
-`LoanReadPermissions`; Faculty and unsupported roles are denied. Write methods
-are not implemented. Existing borrower endpoints are unchanged.
+`LoanReadPermissions`; Faculty and unsupported roles are denied. Checkout and active-loan date changes use the same role checks.
 
 Supported query parameters (combined with AND):
 
@@ -63,8 +63,83 @@ Supported query parameters (combined with AND):
   applies no restriction.
 
 Loan history remains visible when related borrowers, assets, types, or categories
-are soft-deleted. No checkout, return, extension, or deletion workflow is included.
+are soft-deleted.
 The configured timezone remains unchanged; the timezone decision below is pending.
+
+### Issue #113: equipment checkout
+
+`POST /api/loans/` accepts only `asset_id` (positive integer), `borrower_id`
+(positive integer), and `expected_return_date` (YYYY-MM-DD). Unknown fields,
+including `checkout_date`, return 400. The server sets checkout date with
+`timezone.localdate()`. Due today is allowed; earlier dates return 400.
+
+`LoanCheckoutSerializer` validates HTTP input. `checkout_asset()` in
+`lending/services.py` owns the atomic transaction; `LoanList.create()` converts
+missing records to 404 and `CheckoutRuleError` to field errors with 400.
+The service locks the borrower first (the same row used by damage-flag services),
+then the asset. It rejects soft-deleted borrowers, assets, types, and categories;
+assets not Available; existing open loans on the asset; borrower overdue open
+loans; and damage-ineligible borrowers using `damage_flag_summary()`.
+Only unresolved reviewed persistent incidents count: fewer than three permits
+checkout; three or more denies it. The legacy boolean is not authoritative.
+
+Loan insertion and setting `Asset.status = On_Loan` succeed or roll back together.
+The existing `lending_loan_one_open_loan_per_asset` database constraint remains
+unchanged; a violation of that specific constraint becomes a 400 asset error.
+Unrelated integrity errors propagate. No model or migration changes are needed.
+A successful checkout returns 201 with the same twelve fields as the GET loan
+representation, null return fields, and calculated `on_loan` status. GET search,
+filters, ordering, and permissions remain unchanged. Session writes require CSRF.
+
+**Unresolved Issue #113 dependency:** Certification, BorrowerCertification, and
+TypeCertification are documented but not implemented. This endpoint performs no
+certification verification and does not claim full eligibility or full Issue #113
+acceptance. The issue's unexpired-certification requirement also needs agreement
+with the current schema's no-automatic-expiry convention. No certification data,
+flags, or success claims are fabricated.
+
+### Issue #116: change an active loan's expected return date
+
+`PATCH /api/loans/<loan_id>/` accepts exactly
+`{"expected_return_date": "YYYY-MM-DD"}`. The field is required even for PATCH;
+unknown fields return 400. Only non-overdue, unreturned loans can be extended.
+The new expected return date must be strictly later than the current expected
+return date. Loans due today may still be extended.
+
+`LoanExtensionSerializer` validates input. `extend_loan()` uses an atomic
+transaction, locks the Loan row with `select_for_update()`, applies the rules,
+and saves only `expected_return_date`. The view maps a missing loan to 404 and
+`LoanExtensionRuleError` to 400. Other loan fields and related asset/borrower
+records remain unchanged; no schema change or migration is needed.
+
+Only authenticated active Technicians and Administrators may PATCH, using the
+existing loan role permission. Faculty, unsupported roles, inactive users, and
+anonymous users are denied. Session writes retain CSRF protection. PUT is not
+supported. Success returns 200 with the same twelve fields as `LoanListSerializer`
+and status calculated using `timezone.localdate()`. Existing GET results and
+filters immediately reflect the updated expected return date.
+
+### Issue #97: return borrowed equipment
+
+`POST /api/loans/<loan_id>/return/` accepts
+`actual_return_date` (YYYY-MM-DD) and `return_condition`
+(`Intact` or `Damaged`). Only authenticated active
+Technicians and Administrators can process returns.
+
+Missing loans return 404. Invalid input, duplicate returns,
+and return dates before checkout return 400.
+
+Returns update the loan and asset status atomically.
+An intact return makes the asset Available. A damaged
+return places the asset Under Maintenance.
+
+The API returns the updated loan and a
+`maintenance_required` boolean.
+
+For damaged returns, the frontend opens the maintenance
+record form with the equipment preselected. The maintenance
+record is created separately after the technician completes
+the form. Damage flags require separate review.
 
 Each app uses only the files it needs:
 
@@ -170,7 +245,7 @@ Rules from [database.md section 4](database.md#4-operating-rules) live in `servi
 - Use `@transaction.atomic` on every service that writes more than one row.
 - Lock the rows being checked with `select_for_update()` inside the transaction.
 - When persistent damage-incident editing is implemented, record the authenticated technician, server-generated edit timestamp, and changed fields in audit history in the same transaction as the incident update. Do not accept the editor identity or timestamp from the client.
-- Damage-flag services lock the borrower row before modifying incident state. This serializes count-changing operations for a borrower; checkout enforcement must use the same lock once the Loan workflow is implemented.
+- Damage-flag services lock the borrower row before modifying incident state. This serializes count-changing operations for a borrower; checkout uses the same borrower lock before checking standing.
 - Services do not use HTTP-layer exceptions. DRF `ValidationError` and `Http404` are only converted to responses inside DRF views, so admin actions and imports would get a `500` or an unhandled traceback. Instead:
   - _Proposed:_ raise `BusinessRuleError` for rule violations. It is a small exception class in `equipmanager/exceptions.py` (shared configuration, not a business app) that carries a field-to-messages dict.
   - Let `Model.DoesNotExist` propagate for a missing record.
@@ -295,6 +370,7 @@ Notes for the implementation:
 - Inventory CRUD and lookup views use `users.permissions.InventoryRolePermissions`. All three roles can read inventory; only Technicians and Administrators can create, change, or delete inventory. Unsupported roles and methods are denied. Add role-specific checks to future endpoints according to [database.md section 5](database.md#5-permissions-scope).
 - Do not use plain `DjangoModelPermissions` for these role checks. Its default read behavior would not enforce the Faculty-only-inventory boundary.
 - Actions that are not CRUD use dedicated custom permission classes or checks for their business operation, such as returning a loan.
+- Record exports use `users.permissions.StaffRolePermissions` (active Technicians and Administrators only).
 
 ## 8. Testing
 
@@ -325,14 +401,92 @@ Each endpoint needs tests for:
 | Decision | Options | Blocks |
 | --- | --- | --- |
 | Remaining `SystemUser` fields | `role` is implemented directly on `users.User`. Decide the mapping of `name`/`unb_id` and remaining fields to `users.User` or a profile with a one-to-one link. Either way, SystemUser is implemented on `users.User` and foreign keys use `settings.AUTH_USER_MODEL` | Permissions, user management |
-| `TIME_ZONE` | Currently `UTC`. `America/Moncton` matches the Shop. Under UTC the date rolls over at 8 p.m. local time in AST and 9 p.m. in ADT, so loans would show as overdue a day early. Changing `TIME_ZONE` only helps if code uses `timezone.localdate()` (see [section 4](#4-business-logic-and-transactions)) | Overdue rules, analytics |
+| `TIME_ZONE` | Currently `UTC`. `America/Moncton` matches the Shop. Under UTC the date rolls over at 8 p.m. local time in AST and 9 p.m. in ADT, so loans may show as overdue a day early. Loan and analytics date cutoffs use `timezone.localdate()` and therefore follow the configured value. | Loan due-date behavior |
 | User soft deletion vs `is_active` | Keep both flags and set `is_active = False` whenever `is_deleted = True` (current guidance), or use `is_active` as the users' only soft-delete flag and update `database.md` | User management, login |
 | Restoring a child of a soft-deleted parent | Reject the restore until the parent is restored (current guidance), or restore the parent automatically | Restore endpoints |
 | Service error handling | Views convert `BusinessRuleError` per view (current guidance), or a custom DRF exception handler in shared settings | Every service-backed endpoint |
 | Pagination | The asset list sets `PageNumberPagination` (20 per page) on its view. Open: make it the global DRF default, or keep it per view | All list endpoints |
 | Filtering and search | Manual query parameters (proposed), or add `django-filter` | List endpoints |
 | UI design fields not in the schema | Serial number, overall borrower eligibility and terms, maintenance notes, who may archive, Asset ID in the add form, changing an asset's category or type, and the asset archived view and status filter. Damage incident history and damage-based warnings are implemented separately; overall eligibility awaits Loan integration. See [UI-Design.md §7](UI-Design.md#7-where-the-design-differs-from-the-data-model) | Asset, borrower, loan, and maintenance features |
-| Analytics and Excel export | Which app owns the endpoints for the four analytics in the Project Overview, and whether Excel files are generated by Django or in the browser | Analytics pages, export |
 | Resource names | `assets/` (matches `database.md`) vs `equipment/` (Architecture.md examples) | URLs, frontend routes. Once decided, also update the examples in `docs/README.md` ("Adding an Endpoint", "Trying a Protected Endpoint") and the comment in `inventory/urls.py` |
 
 Update this guide when a decision is made or when the first feature establishes a pattern, and link to that feature's code as the reference example.
+
+
+## Analytics reporting
+
+The `/analytics` page uses the aggregate endpoints below and its multi-report
+export dialog. The earlier per-asset, borrowing-summary, and named-borrower APIs
+remain available for compatibility at `/api/analytics/utilization/`,
+`/api/analytics/borrowing/`, and `/api/analytics/borrowers/`, alongside
+`/api/analytics/years/` and `/api/analytics/availability/` (including their
+`export=xlsx` behavior). Their helpers live in each app's `analytics_reports.py`;
+the page's calculations live in `analytics.py`. These contracts have different
+response shapes. The page uses `/api/analytics/availability-summary/` to avoid
+changing the existing availability contract. Named-borrower APIs can return
+identities; the page and its multi-report export return aggregate counts only.
+
+Analytics is read-only and available to active Technicians, Faculty, and
+Administrators using Django session authentication. Inventory owns
+`GET /api/analytics/availability-summary/`; lending owns `GET /api/analytics/options/`
+and `GET /api/analytics/lending/`. Lending also owns the read-only multi-report
+workbook endpoint `GET /api/analytics/exports/`.
+
+- Options return category/type identifiers and names (including archived lookup
+  choices), and checkout years plus the current business year.
+- Availability groups current assets by equipment type, includes retired assets,
+  and excludes deleted assets/types/categories. It accepts positive integer
+  `category_id` and `equipment_type_id`; a year does not change this snapshot.
+- Lending accepts those filters, `year` (1–9999, default current business year),
+  and `report=utilization|borrowing|borrowers`. Filters combine with AND. Unknown
+  IDs return empty results; malformed values return DRF 400 errors.
+- Year selects loans checked out in that calendar year, excluding future
+  checkouts. Historical reports preserve loans with archived related records.
+- Utilization reports elapsed loan days by equipment type, not a percentage.
+  Borrowing reports twelve monthly checkout counts. Borrower activity groups
+  borrowers into 1, 2–5, 6–10, and 11+ loans; no names or borrower IDs are returned.
+- Transactions count the selected loans. Loan days sum calendar-date differences
+  from checkout to actual return, or the business date for open loans. Same-day
+  loans contribute zero days. Average duration includes open loans. Loan days
+  can extend beyond the checkout year. Overdue rate is the percentage returned
+  late or still open after their due date; due today is not overdue.
+- Business dates use `timezone.localdate()` and the existing configured timezone.
+  This change does not resolve the separate shop-timezone decision.
+
+### Excel export
+
+`GET /api/analytics/exports/` accepts repeated `reports` parameters with values
+`availability`, `utilization`, `borrowing`, or `borrowers`. At least one unique
+report is required. `scope=current` (default) applies the category, equipment-type,
+and checkout-year filters above. `scope=all` ignores those filters and includes
+all checkout years through the business date. Availability remains a current
+inventory snapshot in either scope.
+
+Django generates one `.xlsx` workbook using pinned `openpyxl==3.1.5`. Each
+selected report gets a worksheet. An Export details worksheet includes the
+generation timestamp, business date/timezone, filters, lending summary metrics,
+and calculation definitions. Exports reuse the page's reporting helpers; borrower
+data remains aggregated for every role. Empty reports retain headers and include
+a note in Export details. All user-supplied strings are written as literal text.
+The endpoint has the same active-role/session permissions as the reporting APIs,
+does not mutate records, and returns `Cache-Control: no-store`.
+
+## Record exports
+
+`GET /api/assets/export/` and `GET /api/loans/export/` download one-sheet `.xlsx`
+workbooks for the Import & Export page. Both use `users.permissions.StaffRolePermissions`:
+only active Technicians and Administrators may download them. Both build the file with
+`equipmanager.excel.excel_response()`, which writes text that starts with `=`, `+`, `-`,
+or `@` as literal text, and both return `Cache-Control: no-store`. Neither accepts filters.
+
+- **Inventory** (`inventory/exports.py`, sheet `Inventory`, file `ems-inventory-<date>.xlsx`):
+  one row per asset whose asset, equipment type, and category are not soft-deleted,
+  including Retired assets, ordered by Asset ID. Columns: Asset ID, Name, Category,
+  Equipment Type, Acquisition Date, and Status (display label).
+- **Lending records** (`lending/exports.py`, sheet `Lending Records`, file
+  `ems-lending-records-<date>.xlsx`): one row per loan, including loans whose asset or
+  borrower is soft-deleted, newest checkout first. Columns: Loan ID, Asset ID,
+  Equipment Name, Borrower UNB ID, Borrower Name, Checkout Date, Expected Return Date,
+  Actual Return Date, Return Condition, and Loan Status. Loan Status is `Completed` when
+  an actual return date exists, `Overdue` when the expected return date is before the
+  business date, and `Active` otherwise.

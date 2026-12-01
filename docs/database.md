@@ -66,6 +66,7 @@ Asset ID search trims surrounding whitespace and matches identifiers by case-ins
 | last_name             | varchar(255) | No       | Default empty string `""` (optional input); trimmed  |
 | unb_id                | varchar(100) | No       | Trimmed, nonempty; unique within Borrower            |
 | negligent_damage_flag | boolean      | No       | Default `False`; retained legacy indicator, separate from incident history |
+| is_manual_enrollment  | boolean      | No       | Default `False`; `True` when registered manually via the UI/API rather than annual import |
 | is_deleted            | boolean      | No       | Default `False`                                      |
 
 ### DamageFlag
@@ -128,9 +129,10 @@ Each persisted edit creates an audit row in the same transaction as the incident
 
 ### Loan
 
-Implemented in `lending.models.Loan` with a new migration after Borrower's
-`0001_initial`. Loan status is calculated, never stored; Loan has no `is_deleted`.
-The read-only `/api/loans/` endpoint retains history even when related records are
+Implemented in `lending.models.Loan` by `0002_loan`, joined with the damage-flag
+migration by `0003_merge_20261115_1615`. Loan status is calculated, never
+stored; Loan has no `is_deleted`.
+The `GET /api/loans/` endpoint retains history even when related records are
 soft-deleted. Return-condition choices are also enforced by a database check.
 
 | Column               | Type        | Nullable | Constraints/default                                     |
@@ -143,7 +145,7 @@ soft-deleted. Return-condition choices are also enforced by a database check.
 | actual_return_date   | date        | **Yes**  | `NULL` while active; if populated, ≥ checkout_date      |
 | return_condition     | varchar(20) | **Yes**  | `NULL` while active; `Intact` / `Damaged` when returned |
 
-**Constraints:** One active loan per asset, enforced with a partial unique constraint on `asset_id` where `actual_return_date IS NULL`. Enforce that `actual_return_date` and `return_condition` are either both `NULL` or both populated. Authorized technicians may extend `expected_return_date` on an active loan.
+**Constraints:** One active loan per asset, enforced with a partial unique constraint on `asset_id` where `actual_return_date IS NULL`. Enforce that `actual_return_date` and `return_condition` are either both `NULL` or both populated. Technicians and Administrators may change `expected_return_date` on an active loan via `PATCH /api/loans/<loan_id>/`. The date may be earlier than, equal to, or later than the current expected return date, and must be on or after `checkout_date`. Returned loans cannot be changed. The service locks the Loan row and saves only the expected date atomically, preserving checkout history, return history, and the borrower and asset associations. This requires no schema change.
 
 ### MaintenanceRecord
 
@@ -192,23 +194,30 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 ### Checkout and return
 
-1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. The Loan model and checkout backend are not yet available, so overdue calculation and checkout enforcement remain pending.
+1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ now enforces borrower overdue and damage standing during checkout. Certification checks remain pending because Certification, BorrowerCertification, and TypeCertification exist only in this specification, not in implemented models. Unexpired-certification verification for Issue #113 also needs an agreed expiry model; the current convention specifies no automatic expiry.
 2. The asset, its equipment type, and its category must not be soft-deleted. An asset must be `Available` to be checked out; `Retired` assets require explicit reactivation first.
-3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it fills the return date/condition and makes the asset `Available`, or initiates maintenance directly if damaged or otherwise required.
+3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it records the return date and condition atomically with the asset status. Intact returns set `Available`. Damaged returns set `Under_Maintenance` and hand off to maintenance-record creation.
 4. A borrower who later becomes ineligible may keep and return an existing loan, but may not start new loans.
 5. Loan rows are historical records: never remove them through ordinary user-facing deletion actions. Extensions update expected return date, without altering checkout history.
+
+POST accepts only `asset_id`, `borrower_id`, and `expected_return_date`;
+`checkout_date` is server-controlled via `timezone.localdate()`. The service locks
+Borrower then Asset and creates the loan and updates asset status atomically.
+The one-open-loan database constraint remains unchanged. Missing records return
+404; business/input violations return 400; success returns 201. No schema change
+is required.
 
 ### Damage incidents and restrictions
 
 1. Record a damage incident only after a technician has reviewed and confirmed negligent damage. A damaged return alone is not evidence of negligence and never creates a flag automatically.
 2. Damage warning level is based only on reviewed incidents with unresolved status: zero is no warning, one is a first warning, two is a final warning, and three or more is damage-ineligible. Resolved incidents remain in history but do not count.
-3. Damage-based eligibility is true only when fewer than three reviewed incidents are unresolved. Overall checkout eligibility also requires no overdue open loans; it is not calculated or enforced until the Loan model and checkout backend are integrated.
+3. Damage-based eligibility is true only when fewer than three reviewed incidents are unresolved. Overall checkout eligibility also requires no overdue open loans; overdue and damage checks are enforced during checkout, but borrower detail still reports damage-based eligibility only and certification verification remains pending.
 4. `Borrower.negligent_damage_flag` remains a separate legacy indicator. It is not incident history and is not used to calculate counts, warning levels, or eligibility. Existing values are not migrated into incident rows.
 5. Editing corrects the existing incident without changing its borrower, identity, review state, or resolution status. The backend records the authenticated editor, server timestamp, and changed field names. Resolving requires a reason and preserves the incident history.
 
 ### Maintenance and retirement
 
-1. Starting maintenance requires an asset not currently on loan; set status to `Under_Maintenance` and create an open record in one transaction.
+1. Starting maintenance requires an asset with no active loan or open maintenance record. The asset must be `Available` for ordinary maintenance or already `Under_Maintenance` with its latest loan completed as `Damaged`. Create the open record and set or retain `Under_Maintenance` in one transaction.
 2. Only one maintenance record can be open for an asset; completing it fills `end_date` and makes the asset `Available` unless a separate permitted transition is needed.
 3. Retirement makes an asset unavailable for checkout. Reactivation is an explicit authorized operation; do not confuse retirement with soft deletion.
 4. Use `transaction.atomic()` and row locks (`select_for_update()`) for checkout, return, maintenance, retirement, and reactivation to guard concurrent requests. Also retain database unique constraints.
@@ -225,6 +234,7 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 - Spreadsheet imports initialize inventory and eligible borrowers. Reject conflicts with existing identifiers or normalized names, report problematic rows, and allow correction and re-import; never overwrite silently.
 - Preserve lending and maintenance history for availability, utilization, borrowing, and borrower analytics. Derive overdue status from open loans whose expected return date is before today's date.
+- Availability analytics counts non-deleted assets by current status, including Retired. Utilization counts loans per asset and measures each loan from checkout through its actual return date, or through `timezone.localdate()` for an open loan. Borrowing and borrower activity filters use the loan's checkout year; completed, active, overdue, and return-condition counts derive from each loan's current return fields. Historical borrower rows remain reportable after borrower soft deletion.
 - **Current development policy:** retain records indefinitely; no automatic purging or archival. **Production caveat:** project sponsor must review retention/disposal and personal information handling for RTIPPA compliance before real deployment. Indefinite retention is not itself a compliance determination.
 - Use dates (not timestamps) for loan and maintenance fields, consistent with the ER diagram. The requested “busiest lending times” analysis will therefore be limited to date-level patterns (e.g. day/month), not time of day.
 
@@ -240,3 +250,39 @@ Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only a
 - PostgreSQL conditional `UniqueConstraint` protects active loan and maintenance records. Database constraints do not replace application validation or transactional state transitions.
 - Inspect existing models, migrations, and data before adding constraints; reconcile duplicate names, duplicate IDs, open transactions, and invalid dates before applying them. Never rewrite already-shared migration history casually.
 - Migration changes require accompanying updates to this file and tests for uniqueness, invalid states, restoration, and concurrent checkout/maintenance actions.
+
+
+## Analytics reporting
+
+Analytics is read-only and available to active Technicians, Faculty, and
+Administrators using Django session authentication. Inventory owns
+`GET /api/analytics/availability-summary/`; lending owns `GET /api/analytics/options/`
+and `GET /api/analytics/lending/`. Read-only Excel exports use
+`GET /api/analytics/exports/` and reuse these calculations.
+
+- Options return category/type identifiers and names (including archived lookup
+  choices), and checkout years plus the current business year.
+- Availability groups current assets by equipment type, includes retired assets,
+  and excludes deleted assets/types/categories. It accepts positive integer
+  `category_id` and `equipment_type_id`; a year does not change this snapshot.
+- Lending accepts those filters, `year` (1–9999, default current business year),
+  and `report=utilization|borrowing|borrowers`. Filters combine with AND. Unknown
+  IDs return empty results; malformed values return DRF 400 errors.
+- Year selects loans checked out in that calendar year, excluding future
+  checkouts. Historical reports preserve loans with archived related records.
+- Utilization reports elapsed loan days by equipment type, not a percentage.
+  Borrowing reports twelve monthly checkout counts. Borrower activity groups
+  borrowers into 1, 2–5, 6–10, and 11+ loans; no names or borrower IDs are returned.
+- Transactions count the selected loans. Loan days sum calendar-date differences
+  from checkout to actual return, or the business date for open loans. Same-day
+  loans contribute zero days. Average duration includes open loans. Loan days
+  can extend beyond the checkout year. Overdue rate is the percentage returned
+  late or still open after their due date; due today is not overdue.
+- Business dates use `timezone.localdate()` and the existing configured timezone.
+  This change does not resolve the separate shop-timezone decision.
+
+- Exports support selected reports with the current applied filters, or all
+  checkout years/categories/types through the business date. Availability is
+  always current. Borrower exports contain frequency totals only, with no borrower
+  identities, and preserve the reporting APIs' active-role/session permissions.
+  Exports do not write data or change retention rules. No schema change is required.

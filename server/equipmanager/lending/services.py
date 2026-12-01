@@ -1,8 +1,161 @@
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import Borrower, DamageFlag, DamageFlagEditAudit
+from inventory.models import Asset
 
+from .models import Borrower, DamageFlag, DamageFlagEditAudit, Loan
+
+
+class CheckoutRuleError(Exception):
+    def __init__(self, field, message):
+        self.errors = {field: message}
+        super().__init__(message)
+
+
+@transaction.atomic
+def checkout_asset(*, asset_id, borrower_id, expected_return_date):
+    # Damage-flag services lock this same row before changing standing.
+    # Always take the borrower lock before the asset lock.
+    borrower = Borrower.objects.select_for_update().get(pk=borrower_id)
+    if borrower.is_deleted:
+        raise CheckoutRuleError("borrower_id", "This borrower is not active.")
+    asset = (
+        Asset.objects.select_for_update(of=("self",))
+        .select_related("type__category")
+        .get(pk=asset_id)
+    )
+    if (
+        asset.is_deleted
+        or asset.type.is_deleted
+        or asset.type.category.is_deleted
+        or asset.status != Asset.Status.AVAILABLE
+    ):
+        raise CheckoutRuleError("asset_id", "This asset is not available for checkout.")
+    if Loan.objects.filter(asset=asset, actual_return_date__isnull=True).exists():
+        raise CheckoutRuleError("asset_id", "This asset already has an open loan.")
+
+    today = timezone.localdate()
+    if expected_return_date < today:
+        raise CheckoutRuleError(
+            "expected_return_date", "Must be on or after the checkout date."
+        )
+    if Loan.objects.filter(
+        borrower=borrower, actual_return_date__isnull=True,
+        expected_return_date__lt=today,
+    ).exists():
+        raise CheckoutRuleError("borrower_id", "This borrower has overdue equipment.")
+    if not damage_flag_summary(borrower=borrower)["damage_eligible"]:
+        raise CheckoutRuleError(
+            "borrower_id", "This borrower has three or more unresolved reviewed damage flags."
+        )
+
+    # A savepoint keeps the outer transaction usable when identifying a race.
+    try:
+        with transaction.atomic():
+            loan = Loan.objects.create(
+                asset=asset, borrower=borrower, checkout_date=today,
+                expected_return_date=expected_return_date,
+            )
+    except IntegrityError as error:
+        constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
+        if constraint != "lending_loan_one_open_loan_per_asset":
+            raise
+        raise CheckoutRuleError(
+            "asset_id", "This asset already has an open loan."
+        ) from error
+    asset.status = Asset.Status.ON_LOAN
+    asset.save(update_fields=["status"])
+    return loan
+
+
+class LoanExtensionRuleError(Exception):
+    def __init__(self, field, message):
+        self.errors = {field: message}
+        super().__init__(message)
+
+
+class LoanReturnRuleError(Exception):
+    def __init__(self, field, message):
+        self.errors = {field: message}
+        super().__init__(message)
+
+
+@transaction.atomic
+def extend_loan(*, loan_id, expected_return_date):
+    loan = (
+        Loan.objects.select_for_update(of=("self",))
+        .select_related("asset", "borrower")
+        .get(pk=loan_id)
+    )
+
+    if loan.actual_return_date is not None:
+        raise LoanExtensionRuleError(
+            "expected_return_date",
+            "Returned loans cannot be extended.",
+        )
+
+    today = timezone.localdate()
+
+    if loan.expected_return_date < today:
+        raise LoanExtensionRuleError(
+            "expected_return_date",
+            "Overdue loans cannot be extended.",
+        )
+
+    if expected_return_date <= loan.expected_return_date:
+        raise LoanExtensionRuleError(
+            "expected_return_date",
+            "The new return date must be later than the current expected return date.",
+        )
+
+    loan.expected_return_date = expected_return_date
+    loan.save(update_fields=["expected_return_date"])
+    return loan
+
+
+@transaction.atomic
+def return_loan(*, loan_id, actual_return_date, return_condition):
+    loan = Loan.objects.select_for_update().get(pk=loan_id)
+
+    if loan.actual_return_date is not None:
+        raise LoanReturnRuleError(
+            "actual_return_date",
+            "This loan has already been returned.",
+        )
+
+    if actual_return_date < loan.checkout_date:
+        raise LoanReturnRuleError(
+            "actual_return_date",
+            "Must be on or after the checkout date.",
+        )
+
+    if actual_return_date > timezone.localdate():
+        raise LoanReturnRuleError(
+            "actual_return_date",
+            "Return date cannot be in the future.",
+        )
+
+    if return_condition not in Loan.ReturnCondition.values:
+        raise LoanReturnRuleError(
+            "return_condition",
+            "Select a valid return condition.",
+        )
+
+    asset = Asset.objects.select_for_update().get(pk=loan.asset_id)
+
+    loan.actual_return_date = actual_return_date
+    loan.return_condition = return_condition
+    loan.save(update_fields=["actual_return_date", "return_condition"])
+
+    asset.status = (
+        Asset.Status.UNDER_MAINTENANCE
+        if return_condition == Loan.ReturnCondition.DAMAGED
+        else Asset.Status.AVAILABLE
+    )
+    asset.save(update_fields=["status"])
+
+    loan.asset = asset
+    return loan
 
 class DamageFlagRuleError(Exception):
     def __init__(self, field, message):

@@ -1,22 +1,31 @@
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import generics, status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from inventory.models import Asset
 
 from .models import MaintenanceRecord
 from .permissions import MaintenanceRolePermissions
 from .serializers import (
+    MaintenanceRecordCompleteSerializer,
     MaintenanceRecordCreateSerializer,
     MaintenanceRecordSerializer,
+    MaintenanceRecordUpdateSerializer,
     MaintenanceTechnicianSerializer,
 )
-from .services import MaintenanceRuleError, start_maintenance
+from .services import (
+    MaintenanceRuleError,
+    complete_maintenance,
+    start_maintenance,
+    update_maintenance,
+)
 
 User = get_user_model()
 
@@ -114,13 +123,42 @@ class MaintenanceRecordListCreate(generics.ListCreateAPIView):
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
-class MaintenanceRecordDetail(generics.RetrieveAPIView):
+class MaintenanceRecordDetail(generics.RetrieveUpdateAPIView):
     queryset = MaintenanceRecord.objects.select_related(
         "asset__type",
         "technician",
     )
     serializer_class = MaintenanceRecordSerializer
     permission_classes = (MaintenanceRolePermissions,)
+    http_method_names = ("get", "patch", "head", "options")
+
+    def get_serializer_class(self):
+        if self.request.method == "PATCH":
+            return MaintenanceRecordUpdateSerializer
+        return MaintenanceRecordSerializer
+
+    def partial_update(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        technician = values.get("technician_id")
+        try:
+            record = update_maintenance(
+                record_id=kwargs["pk"],
+                maintenance_type=values.get("maintenance_type"),
+                priority=values.get("priority"),
+                technician_id=technician.pk if technician else None,
+            )
+        except MaintenanceRuleError as exc:
+            raise ValidationError(exc.detail) from exc
+        except User.DoesNotExist:
+            raise ValidationError(
+                {"technician_id": "Select an active technician."}
+            ) from None
+        except MaintenanceRecord.DoesNotExist as exc:
+            raise NotFound("The maintenance record does not exist.") from exc
+
+        return Response(MaintenanceRecordSerializer(record).data)
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -131,3 +169,25 @@ class MaintenanceTechnicianList(generics.ListAPIView):
     ).order_by("last_name", "first_name", "username")
     serializer_class = MaintenanceTechnicianSerializer
     permission_classes = (MaintenanceRolePermissions,)
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class MaintenanceRecordComplete(APIView):
+    permission_classes = (MaintenanceRolePermissions,)
+
+    def post(self, request, pk):
+        serializer = MaintenanceRecordCompleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            record = complete_maintenance(
+                record_id=pk,
+                end_date=values.get("end_date") or timezone.localdate(),
+                outcome=values.get("outcome", Asset.Status.AVAILABLE),
+            )
+        except MaintenanceRuleError as exc:
+            raise ValidationError(exc.detail) from exc
+        except MaintenanceRecord.DoesNotExist as exc:
+            raise NotFound("The maintenance record does not exist.") from exc
+
+        return Response(MaintenanceRecordSerializer(record).data)
