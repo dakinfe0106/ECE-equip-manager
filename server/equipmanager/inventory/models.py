@@ -30,6 +30,31 @@ class Category(models.Model):
         return self.name
 
 
+class Certification(models.Model):
+    certification_id = models.AutoField(primary_key=True)
+    name = models.CharField(max_length=255)
+
+    class Meta:
+        ordering = ("name", "certification_id")
+        constraints = (
+            UniqueConstraint(
+                Lower("name"),
+                name="inventory_certification_name_ci_unique",
+            ),
+            CheckConstraint(
+                condition=Q(name=Trim("name")) & ~Q(name=""),
+                name="inventory_certification_name_trimmed_nonempty",
+            ),
+        )
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_text(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class EquipmentType(models.Model):
     type_id = models.AutoField(primary_key=True)
     category = models.ForeignKey(
@@ -41,6 +66,11 @@ class EquipmentType(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField(default="")
     is_deleted = models.BooleanField(default=False)
+    certifications = models.ManyToManyField(
+        Certification,
+        through="TypeCertification",
+        related_name="equipment_types",
+    )
 
     class Meta:
         constraints = (
@@ -62,6 +92,22 @@ class EquipmentType(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class TypeCertification(models.Model):
+    pk = models.CompositePrimaryKey("type", "certification")
+    type = models.ForeignKey(
+        EquipmentType,
+        db_column="type_id",
+        on_delete=models.PROTECT,
+        related_name="type_certifications",
+    )
+    certification = models.ForeignKey(
+        Certification,
+        db_column="certification_id",
+        on_delete=models.PROTECT,
+        related_name="type_certifications",
+    )
 
 
 class Asset(models.Model):

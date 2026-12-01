@@ -309,7 +309,7 @@ flowchart TB
 
 Initial business areas are:
 
-- **Inventory**: equipment categories, equipment types, and individual assets
+- **Inventory**: equipment categories, equipment types, certifications, and individual assets; certification requirements are assigned to equipment types
 - **Lending**: borrowers, loans, returns, and lending history
 - **Maintenance**: maintenance records and maintenance workflows
 - **Users**: users, authentication, roles, and permissions

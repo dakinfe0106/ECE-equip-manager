@@ -16,7 +16,7 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 
 ## 1. Current state
 
-- `inventory` provides authenticated category and equipment-type lookups and creation, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type.
+- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type.
 - `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. `GET /api/borrowers/<borrower_id>/` returns identity, `is_manual_enrollment`, the separate legacy negligent-damage boolean, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates borrower details (`first_name`, `last_name`). Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Checkout enforces overdue-loan and damage-based standing. Borrower detail still reports damage-based eligibility only; certification verification remains pending. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail endpoints and an active-technician lookup; creating a record updates asset status transactionally.
 - `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
@@ -91,12 +91,35 @@ A successful checkout returns 201 with the same twelve fields as the GET loan
 representation, null return fields, and calculated `on_loan` status. GET search,
 filters, ordering, and permissions remain unchanged. Session writes require CSRF.
 
-**Unresolved Issue #113 dependency:** Certification, BorrowerCertification, and
-TypeCertification are documented but not implemented. This endpoint performs no
-certification verification and does not claim full eligibility or full Issue #113
-acceptance. The issue's unexpired-certification requirement also needs agreement
-with the current schema's no-automatic-expiry convention. No certification data,
-flags, or success claims are fabricated.
+**Unresolved Issue #113 dependency:** Certification and TypeCertification are
+implemented in `inventory`; BorrowerCertification is still pending with Issue
+#104. Checkout therefore does not yet verify that a borrower holds each required
+certification. Issue #104's optional expiry date also conflicts with the current
+schema's no-expiry convention and needs resolution before checkout can validate
+expired assignments.
+
+### Issues #122 and #107: certification catalog and equipment-type requirements
+
+`GET /api/certifications/` lists certification IDs and names to authenticated
+application roles. `POST /api/certifications/` is limited to Technicians and
+Administrators and accepts `{ "name": "WHMIS" }`. Names are trimmed, required,
+and unique ignoring case; duplicate names return 400, including when concurrent
+requests race.
+
+`GET /api/equipment-types/` and asset representations include
+`required_certifications`, an array of `{certification_id, name}` records.
+`GET /api/equipment-types/<type_id>/certifications/` returns the equipment-type
+representation, and `PUT` replaces its requirement set with
+`{ "certification_ids": [1, 2] }`. An empty list clears all requirements.
+Duplicate IDs or unknown certifications return 400. Only Technicians and
+Administrators can change requirements; authenticated Faculty can read them.
+
+The Assets form displays the catalog and lets Technicians add names and manage
+requirements for a selected or newly created equipment type. It saves changes
+before allowing the asset form to continue. Requirement links use the
+`TypeCertification` composite primary key. Borrower assignments, optional
+expiry, and checkout enforcement remain separate integration work under Issue
+#104.
 
 ### Issue #116: change an active loan's expected return date
 
@@ -161,7 +184,7 @@ Cross-app imports are allowed where ownership requires them. For example, `lendi
 ### Models
 
 - Name the primary key as [database.md](database.md#1-conventions) shows, for example `category_id = models.AutoField(primary_key=True)`. `users.User` keeps Django's default `id`. URLs capture the key as `pk`.
-- Join models use `pk = models.CompositePrimaryKey('borrower_id', 'certification_id')`. Django admin cannot register models with a composite primary key, so manage these links through the parent records.
+- Join models use `pk = models.CompositePrimaryKey(...)` over their foreign-key fields (for example, `type` and `certification` on `TypeCertification`). Django admin cannot register models with a composite primary key, so manage these links through the parent records.
 - Reference users through `settings.AUTH_USER_MODEL`, for example the maintenance technician foreign key.
 - Trim strings at every entry point before saving:
   - API: DRF `CharField` trims by default. The exception is a password field: use `trim_whitespace=False` to preserve the exact credential. Login usernames are trimmed.

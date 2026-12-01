@@ -135,6 +135,74 @@
   color: #6b7280;
 }
 
+.add-asset__certifications {
+  grid-column: 1 / -1;
+  padding: 1rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.add-asset__certifications h3 {
+  margin: 0;
+  color: #111827;
+  font-size: 0.95rem;
+}
+
+.add-asset__certifications > p {
+  margin: 0;
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.add-asset__certification-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+}
+
+.add-asset__certification-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.add-asset__certification-list input {
+  width: 1rem;
+  min-height: 1rem;
+  margin: 0;
+}
+
+.add-asset__certification-create > label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.add-asset__certification-create > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.add-asset__certification-create input {
+  flex: 1 1 180px;
+}
+
+.add-asset__requirements-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.add-asset__requirements-actions p {
+  margin: 0;
+  color: #a15c07;
+  font-size: 0.82rem;
+}
+
 .add-asset__required {
   margin: 1.25rem 0 0;
   color: #6b7280;

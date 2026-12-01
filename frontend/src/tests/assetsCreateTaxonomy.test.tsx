@@ -10,10 +10,19 @@ import AssetsPage from '../pages/AssetsPage'
 import { withAuth } from './authTestUtils'
 
 type Category = { category_id: number; name: string }
-type EquipmentType = { type_id: number; name: string; description: string; category_id: number; category: Category }
+type Certification = { certification_id: number; name: string }
+type EquipmentType = {
+  type_id: number
+  name: string
+  description: string
+  category_id: number
+  category: Category
+  required_certifications?: Certification[]
+}
 
 let categories: Category[] = []
 let types: EquipmentType[] = []
+let certifications: Certification[] = []
 let posts: { path: string; body: Record<string, unknown>; csrf: string | null }[] = []
 let assetCreateFailures = 0
 let categoryRequests = 0
@@ -26,6 +35,7 @@ const server = setupServer(
     categoryRequests += 1
     return HttpResponse.json(categories)
   }),
+  http.get(`${apiBaseUrl}/certifications/`, () => HttpResponse.json(certifications)),
   http.get(`${apiBaseUrl}/equipment-types/`, ({ request }) => {
     const categoryId = new URL(request.url).searchParams.get('category_id')
     return HttpResponse.json(
@@ -39,6 +49,13 @@ const server = setupServer(
     categories.push(category)
     return HttpResponse.json(category, { status: 201 })
   }),
+  http.post(`${apiBaseUrl}/certifications/`, async ({ request }) => {
+    const body = (await request.json()) as { name: string }
+    posts.push({ path: 'certifications', body, csrf: request.headers.get('X-CSRFToken') })
+    const certification = { certification_id: certifications.length + 30, name: body.name }
+    certifications.push(certification)
+    return HttpResponse.json(certification, { status: 201 })
+  }),
   http.post(`${apiBaseUrl}/equipment-types/`, async ({ request }) => {
     const body = (await request.json()) as { name: string; category_id: number }
     posts.push({ path: 'equipment-types', body, csrf: request.headers.get('X-CSRFToken') })
@@ -49,9 +66,23 @@ const server = setupServer(
       description: '',
       category_id: body.category_id,
       category,
+      required_certifications: [],
     }
     types.push(type)
     return HttpResponse.json(type, { status: 201 })
+  }),
+  http.put(`${apiBaseUrl}/equipment-types/:typeId/certifications/`, async ({ request, params }) => {
+    const body = (await request.json()) as { certification_ids: number[] }
+    posts.push({
+      path: `equipment-types/${params.typeId}/certifications`,
+      body,
+      csrf: request.headers.get('X-CSRFToken'),
+    })
+    const type = types.find((item) => item.type_id === Number(params.typeId))!
+    type.required_certifications = certifications.filter((item) =>
+      body.certification_ids.includes(item.certification_id),
+    )
+    return HttpResponse.json(type)
   }),
   http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
     const body = (await request.json()) as {
@@ -101,6 +132,7 @@ beforeEach(() => {
   const tools = { category_id: 1, name: 'Tools' }
   categories = [tools]
   types = [{ type_id: 1, name: 'Drills', description: '', category_id: 1, category: tools }]
+  certifications = []
   posts = []
   assetCreateFailures = 0
   categoryRequests = 0
@@ -148,6 +180,61 @@ describe('Add Asset with a new category or equipment type', () => {
     await screen.findByText('Asset NEW-001 was added successfully.')
     expect(posts.map((post) => post.path)).toEqual(['equipment-types', 'assets'])
     expect(posts[0].body).toEqual({ name: 'Saws', category_id: 1 })
+  })
+
+  it('creates and assigns a certification to a newly created equipment type', async () => {
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await screen.findByRole('option', { name: 'Tools' })
+    await user.selectOptions(categorySelect(), '1')
+    await screen.findByRole('option', { name: 'Drills' })
+    await user.selectOptions(typeSelect(), '__new__')
+    await user.type(screen.getByLabelText(/Equipment type name/), 'Saws')
+    await user.type(screen.getByLabelText('Add certification'), 'WHMIS')
+    await user.click(screen.getByRole('button', { name: 'Add certification' }))
+
+    expect(await screen.findByLabelText('WHMIS')).toBeTruthy()
+    expect((screen.getByLabelText('WHMIS') as HTMLInputElement).checked).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Save Asset' }))
+
+    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(posts.map((post) => post.path)).toEqual([
+      'certifications',
+      'equipment-types',
+      'equipment-types/21/certifications',
+      'assets',
+    ])
+    expect(posts[2].body).toEqual({ certification_ids: [30] })
+    expect(posts.every((post) => post.csrf === 'test-token')).toBe(true)
+  })
+
+  it('saves requirement changes for an existing equipment type before adding an asset', async () => {
+    const user = userEvent.setup()
+    certifications = [{ certification_id: 8, name: 'Lab Safety' }]
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await screen.findByRole('option', { name: 'Tools' })
+    await user.selectOptions(categorySelect(), '1')
+    await screen.findByRole('option', { name: 'Drills' })
+    await user.selectOptions(typeSelect(), '1')
+    await user.click(await screen.findByLabelText('Lab Safety'))
+
+    const saveAssetButton = screen.getByRole('button', { name: 'Save Asset' })
+    expect((saveAssetButton as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Save requirements' }))
+    expect(await screen.findByText('Requirements for Drills were saved.')).toBeTruthy()
+    expect((saveAssetButton as HTMLButtonElement).disabled).toBe(false)
+
+    await user.click(saveAssetButton)
+    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(posts[0]).toMatchObject({
+      path: 'equipment-types/1/certifications',
+      body: { certification_ids: [8] },
+      csrf: 'test-token',
+    })
   })
 
   it('does not create the category twice when the asset fails and the user tries again', async () => {
