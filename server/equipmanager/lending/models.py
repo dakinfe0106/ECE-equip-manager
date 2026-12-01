@@ -5,7 +5,7 @@ from django.db.models import CheckConstraint, Q, UniqueConstraint
 from django.db.models.functions import Trim
 
 from equipmanager.text import normalize_text
-from inventory.models import Asset
+from inventory.models import Asset, Certification
 
 
 class Borrower(models.Model):
@@ -16,6 +16,11 @@ class Borrower(models.Model):
     negligent_damage_flag = models.BooleanField(default=False)
     is_deleted = models.BooleanField(default=False)
     is_manual_enrollment = models.BooleanField(default=True)
+    certifications = models.ManyToManyField(
+        Certification,
+        through="BorrowerCertification",
+        related_name="borrowers",
+    )
 
     class Meta:
         constraints = (
@@ -41,6 +46,23 @@ class Borrower(models.Model):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+
+class BorrowerCertification(models.Model):
+    pk = models.CompositePrimaryKey("borrower", "certification")
+    borrower = models.ForeignKey(
+        Borrower,
+        db_column="borrower_id",
+        on_delete=models.PROTECT,
+        related_name="borrower_certifications",
+    )
+    certification = models.ForeignKey(
+        Certification,
+        db_column="certification_id",
+        on_delete=models.PROTECT,
+        related_name="borrower_certifications",
+    )
+
 
 class Loan(models.Model):
     class ReturnCondition(models.TextChoices):

@@ -113,7 +113,7 @@ Implemented in `inventory` migration `0004_certification`.
 
 ### BorrowerCertification
 
-Documented for Issue #104; borrower assignments are not implemented yet.
+Implemented in `lending` migration `0005_borrower_certification`.
 
 | Column           | Type   | Nullable | Constraints/default                |
 | ---------------- | ------ | -------- | ---------------------------------- |
@@ -121,9 +121,8 @@ Documented for Issue #104; borrower assignments are not implemented yet.
 | certification_id | int    | No       | FK → Certification.certification_id (`PROTECT`)  |
 
 **Key:** composite primary key `(borrower_id, certification_id)`.
-The current schema has no expiry column. Issue #104's optional expiry-date
-requirement must be reconciled with this rule before borrower assignments and
-checkout expiry checks are implemented.
+The schema has no expiry column, so an assignment stays until a technician
+removes it. Issue #104's optional expiry date is not implemented.
 
 ### TypeCertification
 
@@ -203,7 +202,7 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 ### Checkout and return
 
-1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. Certification and TypeCertification are implemented; BorrowerCertification and certification-based checkout checks remain pending Issue #104. Issue #104's optional expiry-date requirement also needs an agreed schema change; the current schema has no expiry column.
+1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. Certification, TypeCertification and BorrowerCertification are implemented; certification-based checkout checks remain pending. Issue #104's optional expiry date is not implemented because the schema has no expiry column.
 2. The asset, its equipment type, and its category must not be soft-deleted. An asset must be `Available` to be checked out; `Retired` assets require explicit reactivation first.
 3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it records the return date and condition atomically with the asset status. Intact returns set `Available`. Damaged returns set `Under_Maintenance` and hand off to maintenance-record creation.
 4. A borrower who later becomes ineligible may keep and return an existing loan, but may not start new loans.

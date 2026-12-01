@@ -11,7 +11,10 @@ const borrower: BorrowerDetailsViewModel = {
   borrower_name: 'Jordan Smith',
   unb_id: '0000142',
   standing: 'Overdue',
-  certifications: ['Lab Safety', 'Electrical'],
+  certifications: [
+    { certification_id: 1, name: 'Lab Safety' },
+    { certification_id: 2, name: 'Electrical' },
+  ],
   active_loans: [
     {
       loan_id: 5,

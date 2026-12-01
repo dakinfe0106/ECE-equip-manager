@@ -2,9 +2,12 @@
 
 import { useState, useRef, type MouseEvent, type FormEvent } from 'react'
 import Badge from '../../../components/ui/Badge'
+import type { CertificationOption } from '../../assets/api'
+import type { BorrowerUpdateInput } from '../api'
 import useModalAccessibility from '../hooks/useModalAccessibility'
 import type { BorrowerDetailsLoadState, BorrowerDetailsViewModel } from '../types'
 import BorrowerDamageWarningBadge from './BorrowerDamageWarningBadge'
+import CertificationPicker from './CertificationPicker'
 
 interface BorrowerDetailsModalProps {
   borrower: BorrowerDetailsViewModel
@@ -14,7 +17,10 @@ interface BorrowerDetailsModalProps {
   detailsLoadState?: BorrowerDetailsLoadState
   onRetryDetails?: () => void
   restoreFocusOnUnmount?: boolean
-  onSave?: (updatedData: { first_name: string }) => Promise<void> | void
+  certificationOptions?: CertificationOption[]
+  certificationOptionsError?: string
+  onRetryCertificationOptions?: () => void
+  onSave?: (updatedData: BorrowerUpdateInput) => Promise<void> | void
 }
 
 export default function BorrowerDetailsModal({
@@ -25,6 +31,9 @@ export default function BorrowerDetailsModal({
   detailsLoadState,
   onRetryDetails,
   restoreFocusOnUnmount = true,
+  certificationOptions,
+  certificationOptionsError,
+  onRetryCertificationOptions,
   onSave,
 }: BorrowerDetailsModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null)
@@ -39,8 +48,24 @@ export default function BorrowerDetailsModal({
   const [saveError, setSaveError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
+  const savedIds = (borrower.certifications ?? []).map((item) => item.certification_id)
+  const [pickedIds, setPickedIds] = useState<number[] | null>(null)
+  const certificationIds = pickedIds ?? savedIds
+  const certificationsChanged = pickedIds !== null
+    && (pickedIds.length !== savedIds.length
+      || pickedIds.some((id) => !savedIds.includes(id)))
+
+  const toggleCertification = (id: number) => {
+    setSuccessMessage(null)
+    setPickedIds(
+      certificationIds.includes(id)
+        ? certificationIds.filter((current) => current !== id)
+        : [...certificationIds, id],
+    )
+  }
+
   const currentFullName = [firstName.trim(), lastName].filter(Boolean).join(' ')
-  const hasChanges = firstName.trim() !== initialFirstName
+  const hasChanges = firstName.trim() !== initialFirstName || certificationsChanged
 
   const closeOnBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose()
@@ -64,7 +89,11 @@ export default function BorrowerDetailsModal({
 
     try {
       if (onSave) {
-        await onSave({ first_name: trimmed })
+        await onSave({
+          first_name: trimmed,
+          ...(certificationsChanged ? { certification_ids: certificationIds } : {}),
+        })
+        setPickedIds(null)
       }
       setSuccessMessage('Borrower updated successfully.')
     } catch (err: unknown) {
@@ -224,21 +253,32 @@ export default function BorrowerDetailsModal({
                 </dd>
               </div>
 
-              <div className="min-w-0">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">Certifications</dt>
+              <div className="min-w-0 sm:col-span-2">
+                <dt id="borrower-certifications-label" className="mb-[6px] text-[10px] font-[650] text-body">
+                  Certifications
+                </dt>
                 <dd className="m-0">
                   {borrower.certifications === undefined ? (
                     <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
                       Certification information unavailable.
                     </p>
-                  ) : borrower.certifications.length === 0 ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      No certifications recorded.
-                    </p>
                   ) : (
-                    <div className="rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
-                      {borrower.certifications.join(', ')}
-                    </div>
+                    <CertificationPicker
+                      labelId="borrower-certifications-label"
+                      options={certificationOptions}
+                      error={certificationOptionsError}
+                      selectedIds={certificationIds}
+                      onToggle={toggleCertification}
+                      onRetry={onRetryCertificationOptions}
+                      disabled={isSaving}
+                      fallback={(
+                        <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
+                          {borrower.certifications.length === 0
+                            ? 'No certifications recorded.'
+                            : borrower.certifications.map((item) => item.name).join(', ')}
+                        </p>
+                      )}
+                    />
                   )}
                 </dd>
               </div>

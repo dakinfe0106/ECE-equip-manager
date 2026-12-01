@@ -462,6 +462,7 @@ describe('BorrowersPage details integration', () => {
         damage_warning_level: 'final_warning',
         damage_eligible: true,
         is_manual_enrollment: false,
+        certifications: [],
       })
     })
     expect(screen.getByText('No flag recorded')).toBeTruthy()

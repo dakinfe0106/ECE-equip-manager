@@ -1,6 +1,8 @@
+from django.db import transaction
 from rest_framework import serializers
 
-from inventory.models import Asset
+from inventory.models import Asset, Certification
+from inventory.serializers import CertificationSerializer
 
 from .models import Borrower, DamageFlag, Loan
 from .services import damage_warning_level_for_count
@@ -12,6 +14,25 @@ class AnalyticsQuerySerializer(serializers.Serializer):
     equipment_type_id = serializers.IntegerField(required=False, min_value=1)
     search = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
     export = serializers.ChoiceField(required=False, choices=("xlsx",))
+
+
+def certification_ids_field():
+    return serializers.PrimaryKeyRelatedField(
+        queryset=Certification.objects.all(),
+        many=True,
+        required=False,
+        allow_empty=True,
+        write_only=True,
+    )
+
+
+def reject_duplicate_certifications(certifications):
+    ids = [certification.certification_id for certification in certifications]
+    if len(ids) != len(set(ids)):
+        raise serializers.ValidationError(
+            "Do not include the same certification more than once."
+        )
+    return certifications
 
 
 class BorrowerListSerializer(serializers.ModelSerializer):
@@ -45,6 +66,7 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
         default="",
         trim_whitespace=True,
     )
+    certification_ids = certification_ids_field()
 
     class Meta:
         model = Borrower
@@ -54,6 +76,7 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "is_manual_enrollment",
+            "certification_ids",
         )
         read_only_fields = ("borrower_id", "is_manual_enrollment")
 
@@ -76,9 +99,16 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
     def validate_last_name(self, value):
         return value.strip() if value else ""
 
+    def validate_certification_ids(self, certifications):
+        return reject_duplicate_certifications(certifications)
+
+    @transaction.atomic
     def create(self, validated_data):
+        certifications = validated_data.pop("certification_ids", [])
         validated_data["is_manual_enrollment"] = True
-        return super().create(validated_data)
+        borrower = super().create(validated_data)
+        borrower.certifications.set(certifications)
+        return borrower
 
 
 class BorrowerUpdateSerializer(serializers.ModelSerializer):
@@ -86,10 +116,11 @@ class BorrowerUpdateSerializer(serializers.ModelSerializer):
     last_name = serializers.CharField(
         max_length=255, required=False, allow_blank=True, trim_whitespace=True
     )
+    certification_ids = certification_ids_field()
 
     class Meta:
         model = Borrower
-        fields = ("first_name", "last_name")
+        fields = ("first_name", "last_name", "certification_ids")
 
     def validate_first_name(self, value):
         if not value.strip():
@@ -98,6 +129,17 @@ class BorrowerUpdateSerializer(serializers.ModelSerializer):
 
     def validate_last_name(self, value):
         return value.strip() if value else ""
+
+    def validate_certification_ids(self, certifications):
+        return reject_duplicate_certifications(certifications)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        certifications = validated_data.pop("certification_ids", None)
+        borrower = super().update(instance, validated_data)
+        if certifications is not None:
+            borrower.certifications.set(certifications)
+        return borrower
 
 
 class LoanCheckoutSerializer(serializers.Serializer):
@@ -221,6 +263,7 @@ class BorrowerDetailSerializer(serializers.ModelSerializer):
     unresolved_damage_flag_count = serializers.IntegerField(read_only=True)
     damage_warning_level = serializers.SerializerMethodField()
     damage_eligible = serializers.SerializerMethodField()
+    certifications = CertificationSerializer(many=True, read_only=True)
 
     class Meta:
         model = Borrower
@@ -234,6 +277,7 @@ class BorrowerDetailSerializer(serializers.ModelSerializer):
             "damage_warning_level",
             "damage_eligible",
             "is_manual_enrollment",
+            "certifications",
         )
         read_only_fields = fields
 

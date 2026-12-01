@@ -1,18 +1,30 @@
 // @vitest-environment jsdom
 
 import { useState, useRef, useEffect, type FormEvent } from 'react'
+import type { CertificationOption } from '../../assets/api'
 import type { BorrowerCreateInput } from '../api'
 import { BorrowerRequestError } from '../api'
+import CertificationPicker from './CertificationPicker'
 
 interface AddBorrowerModalProps {
   onClose: () => void
   onSave: (data: BorrowerCreateInput) => Promise<void>
+  certificationOptions?: CertificationOption[]
+  certificationOptionsError?: string
+  onRetryCertificationOptions?: () => void
 }
 
-export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalProps) {
+export default function AddBorrowerModal({
+  onClose,
+  onSave,
+  certificationOptions,
+  certificationOptionsError,
+  onRetryCertificationOptions,
+}: AddBorrowerModalProps) {
   const [unbId, setUnbId] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [certificationIds, setCertificationIds] = useState<number[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
@@ -47,6 +59,7 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
         unb_id: unbId.trim(),
         first_name: firstName.trim(),
         last_name: lastName.trim() || undefined,
+        ...(certificationIds.length > 0 ? { certification_ids: certificationIds } : {}),
       })
       onClose()
     } catch (err: unknown) {
@@ -171,11 +184,28 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
               </div>
 
               <div className="sm:col-span-2">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">
+                <dt id="add-borrower-certifications-label" className="mb-[6px] text-[10px] font-[650] text-body">
                   Certifications
                 </dt>
-                <dd className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[12px] text-muted">
-                  Certification management available upon record creation.
+                <dd className="m-0">
+                  <CertificationPicker
+                    labelId="add-borrower-certifications-label"
+                    options={certificationOptions}
+                    error={certificationOptionsError}
+                    selectedIds={certificationIds}
+                    onToggle={(id) => setCertificationIds((current) => (
+                      current.includes(id)
+                        ? current.filter((value) => value !== id)
+                        : [...current, id]
+                    ))}
+                    onRetry={onRetryCertificationOptions}
+                    disabled={submitting}
+                    fallback={(
+                      <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
+                        Certifications are not available right now. You can assign them from the borrower details after saving.
+                      </p>
+                    )}
+                  />
                 </dd>
               </div>
             </div>

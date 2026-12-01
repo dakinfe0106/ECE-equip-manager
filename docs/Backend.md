@@ -17,7 +17,7 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 ## 1. Current state
 
 - `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type.
-- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. `GET /api/borrowers/<borrower_id>/` returns identity, `is_manual_enrollment`, the separate legacy negligent-damage boolean, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates borrower details (`first_name`, `last_name`). Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Checkout enforces overdue-loan and damage-based standing. Borrower detail still reports damage-based eligibility only; certification verification remains pending. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
+- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. `GET /api/borrowers/<borrower_id>/` returns identity, `is_manual_enrollment`, the separate legacy negligent-damage boolean, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates borrower details (`first_name`, `last_name`). `POST` and `PATCH` also accept `certification_ids`; on `PATCH` the list replaces the borrower's certifications, an empty list removes them all, and omitting it leaves them unchanged. Duplicate or unknown IDs return 400. The detail response lists the borrower's `certifications` as `{certification_id, name}`. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Checkout enforces overdue-loan and damage-based standing. Borrower detail still reports damage-based eligibility only; certification verification remains pending. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail endpoints and an active-technician lookup; creating a record updates asset status transactionally.
 - `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
 - `users.User(AbstractUser)` is the custom `AUTH_USER_MODEL`; its required `role` stores `TECHNICIAN`, `FACULTY`, or `ADMINISTRATOR`. Django admin creation/edit forms expose the role, and `createsuperuser` prompts for it through `REQUIRED_FIELDS`. Existing accounts receive `ADMINISTRATOR` in migration `users.0002`; new accounts have no default role. Role assignment does not grant staff/superuser flags or Django permissions.
@@ -92,11 +92,10 @@ representation, null return fields, and calculated `on_loan` status. GET search,
 filters, ordering, and permissions remain unchanged. Session writes require CSRF.
 
 **Unresolved Issue #113 dependency:** Certification and TypeCertification are
-implemented in `inventory`; BorrowerCertification remains pending with Issue
-#104. Checkout therefore does not yet verify that a borrower holds each required
-certification. Issue #104's optional expiry date also conflicts with the current
-schema's no-expiry convention and needs resolution before checkout can validate
-expired assignments.
+implemented in `inventory`, and BorrowerCertification in `lending`. Checkout
+still does not verify that a borrower holds each required certification.
+Issue #104's optional expiry date is not implemented: the schema has no expiry
+column, so assignments stay until removed.
 
 ### Issue #122: certification catalog
 
@@ -108,8 +107,8 @@ requests race.
 
 The Assets form displays the catalog and lets Technicians add certification
 names. Equipment-type requirements are described in the Issue #107 section
-below; borrower assignments, optional expiry, and checkout enforcement remain
-integration work under Issue #104.
+below; borrower assignments are described under `lending`, and expiry and
+checkout enforcement are not implemented.
 
 ### Issue #107: equipment-type certification requirements
 
@@ -124,8 +123,8 @@ Administrators can change requirements; authenticated Faculty can read them.
 The Assets form lets Technicians and Administrators manage requirements for a
 selected or newly created equipment type. Requirement links use the
 `TypeCertification` composite primary key. This work builds on the catalog in
-Issue #122; borrower assignments, optional expiry, and checkout enforcement
-remain separate integration work under Issue #104.
+Issue #122; borrower assignments are described under `lending`, and expiry and
+checkout enforcement are not implemented.
 
 ### Issue #116: change an active loan's expected return date
 

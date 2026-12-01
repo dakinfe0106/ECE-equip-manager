@@ -1,5 +1,6 @@
 import { apiBaseUrl } from '../../api'
 import { sessionFetch } from '../auth/sessionFetch'
+import type { CertificationOption } from '../assets/api'
 import type { DamageWarningLevel } from './types'
 
 export interface BorrowerRecord {
@@ -15,17 +16,20 @@ export interface BorrowerDetailsRecord extends BorrowerRecord {
   damage_warning_level: DamageWarningLevel
   damage_eligible: boolean
   is_manual_enrollment: boolean
+  certifications: CertificationOption[]
 }
 
 export interface BorrowerCreateInput {
   unb_id: string
   first_name: string
   last_name?: string
+  certification_ids?: number[]
 }
 
 export interface BorrowerUpdateInput {
   first_name: string
   last_name?: string
+  certification_ids?: number[]
 }
 
 export interface PaginatedBorrowers {

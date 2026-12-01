@@ -37,6 +37,7 @@ const borrowerDetails: BorrowerDetailsRecord = {
   damage_warning_level: 'no_warning',
   damage_eligible: true,
   is_manual_enrollment: false,
+  certifications: [],
 }
 
 const updatedBorrowerDetails: BorrowerDetailsRecord = {
@@ -145,6 +146,42 @@ describe('Borrowers API client', () => {
     expect(requestedUrl).toBe(`${apiBaseUrl}/borrowers/1/`)
     expect(capturedBody).toEqual({ first_name: 'Adeline' })
     expect(result.first_name).toBe('Adeline')
+  })
+
+  it('sends certification_ids when updating a borrower', async () => {
+    let capturedBody: unknown = null
+
+    server.use(
+      http.patch(`${apiBaseUrl}/borrowers/:borrowerId/`, async ({ request }) => {
+        capturedBody = await request.json()
+        return HttpResponse.json({
+          ...borrowerDetails,
+          certifications: [{ certification_id: 3, name: 'WHMIS' }],
+        })
+      }),
+    )
+
+    const result = await updateBorrower(1, { first_name: 'Ada', certification_ids: [3] })
+    expect(capturedBody).toEqual({ first_name: 'Ada', certification_ids: [3] })
+    expect(result.certifications).toEqual([{ certification_id: 3, name: 'WHMIS' }])
+  })
+
+  it('reports a rejected certification assignment', async () => {
+    server.use(
+      http.patch(`${apiBaseUrl}/borrowers/:borrowerId/`, () => HttpResponse.json(
+        { certification_ids: ['Do not include the same certification more than once.'] },
+        { status: 400 },
+      )),
+    )
+
+    await expect(
+      updateBorrower(1, { first_name: 'Ada', certification_ids: [3, 3] }),
+    ).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: {
+        certification_ids: ['Do not include the same certification more than once.'],
+      },
+    })
   })
 
   it('creates a new borrower successfully via POST', async () => {

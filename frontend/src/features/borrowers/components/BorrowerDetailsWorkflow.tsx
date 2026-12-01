@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import type { CertificationOption } from '../../assets/api'
+import type { BorrowerUpdateInput } from '../api'
 import BorrowerDetailsModal from './BorrowerDetailsModal'
 import ManageDamageFlagsModal from './ManageDamageFlagsModal'
 import RecordDamageFlagModal from './RecordDamageFlagModal'
@@ -36,7 +38,10 @@ interface BorrowerDetailsWorkflowProps {
   equipmentOptions?: DamageFlagEquipmentOption[]
   equipmentOptionsError?: string
   onRetryEquipmentOptions?: () => void
-  onSave?: (updatedData: { first_name: string }) => Promise<void> | void
+  certificationOptions?: CertificationOption[]
+  certificationOptionsError?: string
+  onRetryCertificationOptions?: () => void
+  onSave?: (updatedData: BorrowerUpdateInput) => Promise<void> | void
 }
 
 function getErrorMessage(error: unknown): string {
@@ -72,6 +77,9 @@ export default function BorrowerDetailsWorkflow({
   equipmentOptions,
   equipmentOptionsError,
   onRetryEquipmentOptions,
+  certificationOptions,
+  certificationOptionsError,
+  onRetryCertificationOptions,
   onSave,
 }: BorrowerDetailsWorkflowProps) {
   const [stage, setStage] = useState<WorkflowStage>('details')
@@ -304,6 +312,9 @@ export default function BorrowerDetailsWorkflow({
             void loadFlags()
           }}
           restoreFocusOnUnmount={false}
+          certificationOptions={certificationOptions}
+          certificationOptionsError={certificationOptionsError}
+          onRetryCertificationOptions={onRetryCertificationOptions}
           onSave={onSave}
         />
       )}
