@@ -344,11 +344,18 @@ Implemented in `users/views.py`, `users/serializers.py`, and `users/urls.py`. Re
 | `POST` | `/api/auth/login/` | Public, CSRF-protected. Body `{username, password}`. Returns `200` with the current user or `400` for invalid credentials. |
 | `POST` | `/api/auth/logout/` | Public, CSRF-protected, idempotent. Ends the session. Returns `204`, including when already signed out. |
 | `GET` | `/api/auth/me/` | Returns the current user, or `403` when not logged in. |
+| `GET`, `PATCH` | `/api/auth/profile/` | Active Technician only. Reads or updates the signed-in Technician's first name, last name, and email. Username and role are read-only. |
+| `POST` | `/api/auth/password/change/` | Active Technician only, CSRF-protected. Requires current password, new password, and confirmation; preserves the current session and invalidates other sessions. |
+| `POST` | `/api/auth/password/reset/` | Public, CSRF-protected. Accepts `{email}` and always returns the same `202` message; emails a one-time link only for an active Technician with that email. |
+| `POST` | `/api/auth/password/reset/confirm/` | Public, CSRF-protected. Accepts `{uid, token, new_password, confirm_password}`; invalid or expired links return a generic error. |
 
 Notes for the implementation:
 
-- Login and current-user responses contain `id`, `username`, `first_name`, `last_name`, `role`, and `role_label`. Both role fields are read-only: `role` is the stored uppercase value and `role_label` comes from Django choices. The CSRF response is `{csrfToken}`.
-- Missing/blank login fields return DRF field errors with `400`. Unknown users, wrong passwords, and inactive accounts receive the same `400` response: `{"non_field_errors": ["Incorrect username or password."]}`. Password whitespace is significant. Missing/invalid CSRF tokens and untrusted origins receive `403`.
+- Login and current-user responses contain `id`, `username`, `first_name`, `last_name`, `email`, `role`, and `role_label`. Role fields are read-only. The CSRF response is `{csrfToken}`.
+- Missing/blank login fields return DRF field errors with `400`. Unknown users, wrong passwords, inactive accounts, and active failed-login cooldowns receive the same `400` response: `{"non_field_errors": ["Incorrect username or password."]}`. Password whitespace is significant. Missing/invalid CSRF tokens and untrusted origins receive `403`.
+- Login protection allows five failed attempts in a 15-minute window per normalized username and client IP, then denies sign-in for 15 minutes. Successful sign-in clears that bucket. The database stores only an HMAC bucket key, not the username or IP. Run `python manage.py prune_expired_login_windows` daily to remove expired records.
+- Sessions expire after 30 minutes of inactivity. `SESSION_SAVE_EVERY_REQUEST` refreshes the inactivity deadline on each request. Password-reset links expire after one hour and become invalid immediately after use.
+- Configure `FRONTEND_BASE_URL` and SMTP `EMAIL_*` variables in the local or deployment environment to deliver reset links. Never use the console email backend outside isolated tests because it prints bearer reset links.
 
 - Use `django.contrib.auth.authenticate()` and `login()`. Do not write password handling.
 - DRF skips CSRF checks for anonymous requests, and `APIView.as_view()` returns a CSRF-exempt view. Putting `@csrf_protect` on the class, on `post()`, or around `as_view()` in `urls.py` does **not** work. Use `@method_decorator(csrf_protect, name='dispatch')` on the login view class, and test it with `APIClient(enforce_csrf_checks=True)`.
@@ -361,6 +368,7 @@ Notes for the implementation:
   - Frontend requests use `credentials: 'include'` and send the `X-CSRFToken` header on `POST`, `PATCH`, and `DELETE`.
   - Login/logout obtain a CSRF token immediately before submission. Login fetches a refreshed token after Django rotates it. Existing asset writes use the current CSRF cookie.
   - `AuthProvider` checks `/auth/me/` at startup. A business request with `403` triggers a background session recheck without replaying the operation. A valid session retains the page's permission/CSRF error; an anonymous session returns to login.
+  - Profile and password self-service APIs, Settings, and technician-account navigation are restricted to active Technicians. Other page-role rules remain unchanged.
   - `users/tests.py` uses `APIClient(enforce_csrf_checks=True)` for authentication, inactive accounts, token rotation, origins, and revocation coverage.
 
 ## 7. Permissions

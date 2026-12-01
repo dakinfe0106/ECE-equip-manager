@@ -5,6 +5,7 @@ export interface CurrentUser {
   username: string
   first_name: string
   last_name: string
+  email: string
   role: 'TECHNICIAN' | 'FACULTY' | 'ADMINISTRATOR'
   role_label: string
 }
@@ -84,6 +85,37 @@ async function postAuth(action: 'login' | 'logout', body?: { username: string; p
     throw new AuthError(response.status, message)
   }
   return response
+}
+
+async function postPasswordReset(path: string, body: Record<string, string>): Promise<{ detail: string }> {
+  const csrfToken = await fetchCsrfToken()
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify(body),
+  })
+  const result = await response.json().catch(() => ({})) as Record<string, unknown>
+  if (!response.ok) {
+    const detail = typeof result.detail === 'string'
+      ? result.detail
+      : Object.values(result).flatMap((value) => Array.isArray(value) ? value : []).find((value): value is string => typeof value === 'string')
+    throw new AuthError(response.status, detail ?? 'Could not process the password request. Please try again.')
+  }
+  return result as { detail: string }
+}
+
+export function requestPasswordReset(email: string): Promise<{ detail: string }> {
+  return postPasswordReset('/auth/password/reset/', { email })
+}
+
+export function confirmPasswordReset(payload: {
+  uid: string
+  token: string
+  new_password: string
+  confirm_password: string
+}): Promise<{ detail: string }> {
+  return postPasswordReset('/auth/password/reset/confirm/', payload)
 }
 
 export async function signIn(username: string, password: string): Promise<CurrentUser> {

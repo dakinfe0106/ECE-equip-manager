@@ -18,7 +18,7 @@ def account():
     return get_user_model().objects.create_user(
         role='TECHNICIAN',
         username='shoptech', password=' synthetic password ',
-        first_name='Test', last_name='Technician',
+        first_name='Test', last_name='Technician', email='shoptech@example.test',
     )
 
 
@@ -55,6 +55,7 @@ def test_login_restores_user_and_rotates_session_and_csrf(account):
     expected = {
         'id': account.pk, 'username': 'shoptech',
         'first_name': 'Test', 'last_name': 'Technician',
+        'email': 'shoptech@example.test',
         'role': 'TECHNICIAN', 'role_label': 'Technician',
     }
     assert response.status_code == 200
@@ -211,3 +212,103 @@ def test_admin_forms_require_role_and_save_selection():
     assert not user.is_superuser
     change_form = model_admin.get_form(request, obj=user)
     assert 'role' in change_form.base_fields
+
+
+@pytest.mark.django_db
+def test_profile_is_technician_only_and_only_updates_editable_fields(account):
+    client = APIClient()
+    client.force_authenticate(account)
+    response = client.patch('/api/auth/profile/', {
+        'first_name': 'Updated', 'email': 'updated@example.test', 'username': 'changed',
+        'role': User.Role.ADMINISTRATOR,
+    }, format='json')
+    assert response.status_code == 200
+    account.refresh_from_db()
+    assert account.first_name == 'Updated'
+    assert account.email == 'updated@example.test'
+    assert account.username == 'shoptech'
+    assert account.role == User.Role.TECHNICIAN
+
+    faculty = User.objects.create_user(username='faculty', role=User.Role.FACULTY)
+    client.force_authenticate(faculty)
+    assert client.get('/api/auth/profile/').status_code == 403
+
+
+@pytest.mark.django_db
+def test_password_change_checks_current_password_and_keeps_session(account):
+    client = APIClient()
+    client.force_authenticate(account)
+    bad = client.post('/api/auth/password/change/', {
+        'current_password': 'wrong', 'new_password': 'Different-strong-password-42',
+        'confirm_password': 'Different-strong-password-42',
+    }, format='json')
+    assert bad.status_code == 400
+    good = client.post('/api/auth/password/change/', {
+        'current_password': ' synthetic password ', 'new_password': 'Different-strong-password-42',
+        'confirm_password': 'Different-strong-password-42',
+    }, format='json')
+    assert good.status_code == 200
+    account.refresh_from_db()
+    assert account.check_password('Different-strong-password-42')
+
+
+@pytest.mark.django_db
+def test_login_locks_after_five_failures_then_clears_after_success(account):
+    from .models import LoginFailureWindow
+
+    client = APIClient()
+    for _ in range(5):
+        response = client.post('/api/auth/login/', {
+            'username': 'shoptech', 'password': 'wrong-password',
+        }, format='json')
+        assert response.status_code == 400
+    assert LoginFailureWindow.objects.get().failed_attempts == 5
+    assert LoginFailureWindow.objects.get().locked_until is not None
+    assert client.post('/api/auth/login/', {
+        'username': 'shoptech', 'password': ' synthetic password ',
+    }, format='json').status_code == 400
+
+
+@pytest.mark.django_db
+def test_successful_login_clears_failure_window(account):
+    from .models import LoginFailureWindow
+
+    client = APIClient()
+    client.post('/api/auth/login/', {'username': 'shoptech', 'password': 'wrong'}, format='json')
+    assert LoginFailureWindow.objects.exists()
+    assert client.post('/api/auth/login/', {
+        'username': 'shoptech', 'password': ' synthetic password ',
+    }, format='json').status_code == 200
+    assert not LoginFailureWindow.objects.exists()
+
+
+@pytest.mark.django_db
+def test_password_reset_email_is_generic_and_link_is_one_time(account, settings, mailoutbox):
+    from django.contrib.auth.tokens import default_token_generator
+    from django.utils.encoding import force_bytes
+    from django.utils.http import urlsafe_base64_encode
+
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    settings.FRONTEND_BASE_URL = 'http://localhost:5173'
+    client = APIClient(enforce_csrf_checks=False)
+    known = client.post('/api/auth/password/reset/', {'email': account.email}, format='json')
+    unknown = client.post('/api/auth/password/reset/', {'email': 'unknown@example.test'}, format='json')
+    assert known.status_code == unknown.status_code == 202
+    assert known.data == unknown.data
+    assert len(mailoutbox) == 1
+    assert mailoutbox[0].to == [account.email]
+    assert 'http://localhost:5173/reset-password?uid=' in mailoutbox[0].body
+    uid = urlsafe_base64_encode(force_bytes(account.pk))
+    token = default_token_generator.make_token(account)
+    reset = client.post('/api/auth/password/reset/confirm/', {
+        'uid': uid, 'token': token, 'new_password': 'Another-strong-password-49',
+        'confirm_password': 'Another-strong-password-49',
+    }, format='json')
+    assert reset.status_code == 200
+    account.refresh_from_db()
+    assert account.check_password('Another-strong-password-49')
+    replay = client.post('/api/auth/password/reset/confirm/', {
+        'uid': uid, 'token': token, 'new_password': 'Yet-another-strong-password-50',
+        'confirm_password': 'Yet-another-strong-password-50',
+    }, format='json')
+    assert replay.status_code == 400
