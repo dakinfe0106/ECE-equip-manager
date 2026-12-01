@@ -15,7 +15,13 @@ from rest_framework.test import APIClient
 
 from inventory.models import Asset, Category, EquipmentType
 
-from .models import Borrower, DamageFlag, Loan
+from .models import (
+    AnnualBorrowerRoster,
+    AnnualBorrowerRosterEntry,
+    Borrower,
+    DamageFlag,
+    Loan,
+)
 from .services import checkout_asset, resolve_damage_flag
 
 
@@ -28,6 +34,15 @@ def checkout_data(db):
     )
     borrower = Borrower.objects.create(first_name="Ada", last_name="Lovelace", unb_id="UNB-113")
     technician = get_user_model().objects.create_user(username="checkout-tech", role="TECHNICIAN")
+    roster = AnnualBorrowerRoster.objects.create(
+        year=2026,
+        imported_by=technician,
+    )
+    AnnualBorrowerRosterEntry.objects.create(
+        annual_roster=roster,
+        borrower=borrower,
+        username="ada",
+    )
     client = APIClient()
     client.force_login(technician)
     with patch("django.utils.timezone.now", return_value=datetime(2026, 11, 15, 12, tzinfo=UTC)):

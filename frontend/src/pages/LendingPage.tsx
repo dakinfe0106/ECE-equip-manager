@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import PageIntro from '../components/ui/PageIntro'
 import Panel from '../components/ui/Panel'
 import LoanDetailsModal from '../features/lending/components/LoanDetailsModal'
@@ -25,6 +26,9 @@ interface PreselectedMaintenanceAsset {
 }
 
 export default function LendingPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialSearch = searchParams.get('search') ?? ''
+  const borrowerUnbId = searchParams.get('borrower_unb_id') ?? ''
   const [showCheckoutModal, setShowCheckoutModal] = useState(false)
   const [showExtendLoanModal, setShowExtendLoanModal] = useState(false)
   const [extensionSuccessMessage, setExtensionSuccessMessage] = useState('')
@@ -35,8 +39,8 @@ export default function LendingPage() {
   const [maintenanceSuccessMessage, setMaintenanceSuccessMessage] = useState('')
   const [maintenanceAsset, setMaintenanceAsset] =
     useState<PreselectedMaintenanceAsset | null>(null)
-  const [search, setSearch] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch)
   const [filters, setFilters] = useState<LoanFiltersType>({
     ...defaultLoanFilters,
   })
@@ -56,6 +60,7 @@ export default function LendingPage() {
     filters,
     debouncedSearch,
     refreshKey,
+    borrowerUnbId,
   )
 
   // Count only filters that differ from their default values.
@@ -64,6 +69,13 @@ export default function LendingPage() {
   ).filter((key) => filters[key] !== defaultLoanFilters[key]).length
 
   const hasLoans = loans.length > 0
+  const clearBorrowerFilter = () => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('borrower_unb_id')
+      return next
+    }, { replace: true })
+  }
 
   return (
     <section
@@ -195,6 +207,25 @@ export default function LendingPage() {
             )}
           </div>
         </div>
+
+        {borrowerUnbId && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-divider bg-primary-soft px-[17px] py-2 text-[11px] text-primary"
+          >
+            <span>
+              Showing borrowing records for borrower UNB ID{' '}
+              <strong>{borrowerUnbId}</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={clearBorrowerFilter}
+              className="rounded px-2 py-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            >
+              Clear borrower filter
+            </button>
+          </div>
+        )}
 
         {isLoading && (
           <div

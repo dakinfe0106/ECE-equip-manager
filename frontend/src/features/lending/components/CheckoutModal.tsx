@@ -10,6 +10,7 @@ import {
   describeBorrowerError,
   fetchBorrowerDetails,
   fetchBorrowers,
+  getBorrowerDisplayName,
   type BorrowerDetailsRecord,
   type BorrowerRecord,
 } from '../../borrowers/api'
@@ -154,7 +155,7 @@ export default function CheckoutModal({
   const selectBorrower = (borrower: BorrowerRecord) => {
     setSelectedBorrower(borrower)
     setBorrowerSearch(
-      `${borrower.first_name} ${borrower.last_name} · ${borrower.unb_id}`,
+      `${getBorrowerDisplayName(borrower)} · ${borrower.unb_id}`,
     )
     setBorrowerDetails(null)
     setBorrowerDetailsError('')
@@ -428,7 +429,7 @@ export default function CheckoutModal({
                       >
                         <span className="min-w-0">
                           <strong className="block truncate text-[11px] font-semibold text-body">
-                            {borrower.first_name} {borrower.last_name}
+                            {getBorrowerDisplayName(borrower)}
                           </strong>
                           <span className="mt-1 block font-mono text-[10px] text-muted">
                             UNB ID {borrower.unb_id}
@@ -444,7 +445,7 @@ export default function CheckoutModal({
               {selectedBorrower && (
                 <div className="mt-3 rounded-lg border border-line bg-page px-3 py-3">
                   <p className="m-0 text-[11px] font-semibold text-heading">
-                    {selectedBorrower.first_name} {selectedBorrower.last_name}
+                    {getBorrowerDisplayName(selectedBorrower)}
                   </p>
                   <p className="mb-0 mt-1 font-mono text-[10px] text-muted">
                     UNB ID {selectedBorrower.unb_id}

@@ -13,7 +13,15 @@ from rest_framework.test import APIClient
 
 from inventory.models import Asset, Category, EquipmentType
 
-from .models import Borrower, Loan
+from .models import (
+    AnnualBorrowerRoster,
+    AnnualBorrowerRosterEntry,
+    Borrower,
+    DamageFlag,
+    Loan,
+    borrower_display_name,
+)
+from .services import borrower_restriction_status
 
 
 @pytest.fixture
@@ -124,8 +132,13 @@ def test_borrower_list_returns_documented_identity_fields(borrower_client):
         {
             "borrower_id": borrower.borrower_id,
             "unb_id": "UNB-001",
+            "display_name": "Ada Lovelace",
             "first_name": "Ada",
             "last_name": "Lovelace",
+            "username": "",
+            "active_loans_count": 0,
+            "eligibility_status": "ineligible",
+            "standing": "good_standing",
         }
     ]
 
@@ -153,6 +166,98 @@ def test_borrower_search_matches_id_and_names_case_insensitively(
 
     assert response.status_code == 200
     assert [row["unb_id"] for row in response.data["results"]] == ["UNB-001"]
+
+
+def test_borrower_display_name_precedence_and_search(borrower_client):
+    create_borrower(
+        unb_id="UNB-DISPLAY",
+        first_name="Legacy",
+        last_name="Name",
+        display_name="Ana María van der Meer",
+    )
+
+    response = borrower_client.get(
+        "/api/borrowers/", {"search": "ana maría van der"}
+    )
+
+    assert response.status_code == 200
+    assert response.data["results"][0]["display_name"] == "Ana María van der Meer"
+
+
+def test_borrower_display_name_falls_back_to_existing_names_then_username(
+    borrower_client,
+):
+    named = create_borrower(
+        unb_id="UNB-LEGACY-NAME",
+        first_name="Grace",
+        last_name="Hopper",
+    )
+    imported = create_borrower(
+        unb_id="UNB-USERNAME",
+        first_name="",
+        last_name="",
+        is_manual_enrollment=False,
+    )
+    technician = get_user_model().objects.create_user(
+        username="display-name-fallback-importer",
+        role="TECHNICIAN",
+    )
+    roster = AnnualBorrowerRoster.objects.create(year=2026, imported_by=technician)
+    AnnualBorrowerRosterEntry.objects.create(
+        annual_roster=roster,
+        borrower=imported,
+        username="imported-login",
+    )
+
+    response = borrower_client.get("/api/borrowers/")
+    rows = {row["unb_id"]: row for row in response.data["results"]}
+
+    assert rows["UNB-LEGACY-NAME"]["display_name"] == "Grace Hopper"
+    assert rows["UNB-USERNAME"]["display_name"] == "imported-login"
+    assert borrower_display_name(named) == "Grace Hopper"
+    assert borrower_display_name(imported) == "imported-login"
+
+
+def test_new_borrower_name_api_preserves_first_name_compatibility(borrower_client):
+    response = borrower_client.post(
+        "/api/borrowers/",
+        {
+            "unb_id": "UNB-MULTIPART",
+            "display_name": "Ana María van der Meer",
+        },
+        format="json",
+    )
+
+    assert response.status_code == 201
+    borrower = Borrower.objects.get(unb_id="UNB-MULTIPART")
+    assert response.data["display_name"] == "Ana María van der Meer"
+    assert response.data["first_name"] == "Ana María van der Meer"
+    assert response.data["last_name"] == ""
+    assert borrower.display_name == "Ana María van der Meer"
+    assert borrower.first_name == "Ana María van der Meer"
+    assert borrower.last_name == ""
+
+
+def test_editing_display_name_preserves_existing_first_and_last_names(
+    borrower_client,
+):
+    borrower = create_borrower(
+        unb_id="UNB-EDIT-DISPLAY",
+        first_name="Ada",
+        last_name="Lovelace",
+    )
+
+    response = borrower_client.patch(
+        f"/api/borrowers/{borrower.pk}/",
+        {"display_name": "Augusta Ada King, Countess of Lovelace"},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    borrower.refresh_from_db()
+    assert borrower.display_name == "Augusta Ada King, Countess of Lovelace"
+    assert (borrower.first_name, borrower.last_name) == ("Ada", "Lovelace")
+    assert response.data["display_name"] == borrower.display_name
 
 
 def test_borrower_list_excludes_soft_deleted_records(borrower_client):
@@ -234,6 +339,488 @@ def loan_ids(response):
     return [row["loan_id"] for row in response.data]
 
 
+@pytest.fixture
+def borrower_filter_records(borrower_client):
+    today = date(2026, 11, 30)
+    reviewer = get_user_model().objects.create_user(
+        username="borrower-filter-reviewer",
+        role="TECHNICIAN",
+    )
+    category = Category.objects.create(name="Borrower filters")
+    equipment_type = EquipmentType.objects.create(
+        category=category,
+        name="Filter test equipment",
+    )
+    damage_asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="FILTER-DAMAGE",
+        name="Filter damage test asset",
+    )
+    roster = AnnualBorrowerRoster.objects.create(
+        year=2026,
+        imported_by=reviewer,
+    )
+
+    borrowers = {
+        "good": create_borrower(unb_id="FILTER-GOOD", first_name="Ada"),
+        "first_warning": create_borrower(
+            unb_id="FILTER-FIRST",
+            first_name="Grace",
+            last_name="Hopper",
+        ),
+        "final_warning": create_borrower(
+            unb_id="FILTER-FINAL",
+            first_name="Katherine",
+            last_name="Johnson",
+        ),
+        "restricted": create_borrower(
+            unb_id="FILTER-RESTRICTED",
+            first_name="Dorothy",
+            last_name="Vaughan",
+        ),
+        "overdue": create_borrower(
+            unb_id="FILTER-OVERDUE",
+            first_name="Mary",
+            last_name="Jackson",
+        ),
+        "unauthorized": create_borrower(
+            unb_id="FILTER-UNAUTHORIZED",
+            first_name="Annie",
+            last_name="Easley",
+        ),
+    }
+
+    for key, borrower in borrowers.items():
+        if key != "unauthorized":
+            AnnualBorrowerRosterEntry.objects.create(
+                annual_roster=roster,
+                borrower=borrower,
+                username=f"{key}_user",
+            )
+
+    for key, count in (("first_warning", 1), ("final_warning", 2), ("restricted", 3)):
+        for index in range(count):
+            DamageFlag.objects.create(
+                borrower=borrowers[key],
+                asset=damage_asset,
+                incident_date=today - timedelta(days=index + 1),
+                reason=f"Reviewed test incident {index + 1}",
+                reviewed_by=reviewer,
+                reviewed_at=datetime.now(UTC),
+            )
+
+    open_asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="FILTER-OPEN",
+        name="Open loan test asset",
+    )
+    returned_asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="FILTER-RETURNED",
+        name="Returned loan test asset",
+    )
+    Loan.objects.create(
+        asset=open_asset,
+        borrower=borrowers["good"],
+        checkout_date=today - timedelta(days=2),
+        expected_return_date=today + timedelta(days=2),
+    )
+    Loan.objects.create(
+        asset=returned_asset,
+        borrower=borrowers["good"],
+        checkout_date=today - timedelta(days=5),
+        expected_return_date=today - timedelta(days=3),
+        actual_return_date=today - timedelta(days=3),
+        return_condition="Intact",
+    )
+
+    overdue_asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="FILTER-OVERDUE-LOAN",
+        name="Overdue loan test asset",
+    )
+    Loan.objects.create(
+        asset=overdue_asset,
+        borrower=borrowers["overdue"],
+        checkout_date=today - timedelta(days=5),
+        expected_return_date=today - timedelta(days=1),
+    )
+
+    return {"today": today, "reviewer": reviewer, "roster": roster, **borrowers}
+
+
+def test_borrower_list_counts_only_open_loans_and_reports_overdue_status(
+    borrower_client, loan_data
+):
+    response = borrower_client.get("/api/borrowers/")
+
+    assert response.status_code == 200
+    borrower_row = response.data["results"][0]
+    assert borrower_row["active_loans_count"] == 3
+    assert borrower_row["eligibility_status"] == "ineligible"
+    assert borrower_row["standing"] == "overdue"
+
+
+@pytest.mark.parametrize(
+    ("damage_count", "eligibility_status", "standing"),
+    [
+        (1, "eligible", "first_warning"),
+        (2, "eligible", "final_warning"),
+        (3, "ineligible", "restricted"),
+    ],
+)
+def test_borrower_list_reports_reviewed_damage_status(
+    borrower_client, db, damage_count, eligibility_status, standing
+):
+    category = Category.objects.create(name="Borrower status")
+    equipment_type = EquipmentType.objects.create(category=category, name="Test equipment")
+    asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="BORROWER-STATUS",
+        name="Test equipment",
+    )
+    borrower = create_borrower(unb_id="UNB-STATUS")
+    reviewer = get_user_model().objects.create_user(
+        username="borrower-status-reviewer",
+        role="TECHNICIAN",
+    )
+    roster = AnnualBorrowerRoster.objects.create(
+        year=2026,
+        imported_by=reviewer,
+    )
+    AnnualBorrowerRosterEntry.objects.create(
+        annual_roster=roster,
+        borrower=borrower,
+        username="ada",
+    )
+    for index in range(damage_count):
+        DamageFlag.objects.create(
+            borrower=borrower,
+            asset=asset,
+            incident_date=date(2026, 1, index + 1),
+            reason=f"Reviewed incident {index + 1}",
+            reviewed_by=reviewer,
+            reviewed_at=datetime.now(UTC),
+        )
+
+    response = borrower_client.get("/api/borrowers/")
+
+    assert response.status_code == 200
+    borrower_row = response.data["results"][0]
+    assert borrower_row["active_loans_count"] == 0
+    assert borrower_row["eligibility_status"] == eligibility_status
+    assert borrower_row["standing"] == standing
+
+
+@pytest.mark.parametrize(
+    "unknown_field",
+    ["unresolved_damage_flag_count", "has_overdue_loan", "is_annual_authorized"],
+)
+def test_borrower_restriction_status_is_unavailable_for_unknown_inputs(unknown_field):
+    values = {
+        "unresolved_damage_flag_count": 0,
+        "has_overdue_loan": False,
+        "is_annual_authorized": True,
+    }
+    values[unknown_field] = None
+
+    summary = borrower_restriction_status(**values)
+
+    assert summary["eligibility_status"] == "unavailable"
+    if unknown_field != "is_annual_authorized":
+        assert summary["standing"] == "not_available"
+
+
+@pytest.mark.parametrize(
+    ("unresolved_damage_flag_count", "has_overdue_loan", "is_annual_authorized"),
+    [
+        (None, True, True),
+        (3, None, True),
+        (0, False, False),
+    ],
+)
+def test_known_restriction_takes_precedence_over_unknown_eligibility_input(
+    unresolved_damage_flag_count, has_overdue_loan, is_annual_authorized
+):
+    summary = borrower_restriction_status(
+        unresolved_damage_flag_count=unresolved_damage_flag_count,
+        has_overdue_loan=has_overdue_loan,
+        is_annual_authorized=is_annual_authorized,
+    )
+
+    assert summary["eligibility_status"] == "ineligible"
+    if has_overdue_loan is True:
+        assert summary["standing"] == "overdue"
+
+
+@pytest.mark.parametrize(
+    ("params", "expected_keys"),
+    [
+        (
+            {"eligibility_status": "eligible"},
+            {"good", "first_warning", "final_warning"},
+        ),
+        (
+            {"eligibility_status": "ineligible"},
+            {"restricted", "overdue", "unauthorized"},
+        ),
+        ({"eligibility_status": "unavailable"}, set()),
+        (
+            {"standing": "good_standing"},
+            {"good", "unauthorized"},
+        ),
+        ({"standing": "first_warning"}, {"first_warning"}),
+        ({"standing": "final_warning"}, {"final_warning"}),
+        ({"standing": "restricted"}, {"restricted"}),
+        ({"standing": "overdue"}, {"overdue"}),
+        ({"active_loans": "has_loans"}, {"good", "overdue"}),
+        (
+            {"active_loans": "no_loans"},
+            {"first_warning", "final_warning", "restricted", "unauthorized"},
+        ),
+    ],
+)
+def test_borrower_list_applies_individual_filters(
+    borrower_client, borrower_filter_records, params, expected_keys
+):
+    with patch(
+        "lending.views.timezone.localdate",
+        return_value=borrower_filter_records["today"],
+    ):
+        response = borrower_client.get("/api/borrowers/", params)
+
+    assert response.status_code == 200
+    expected_ids = {
+        borrower_filter_records[key].unb_id for key in expected_keys
+    }
+    assert {row["unb_id"] for row in response.data["results"]} == expected_ids
+    assert response.data["count"] == len(expected_ids)
+
+
+def test_borrower_filters_match_serialized_status_values(
+    borrower_client, borrower_filter_records
+):
+    with patch(
+        "lending.views.timezone.localdate",
+        return_value=borrower_filter_records["today"],
+    ):
+        all_rows = borrower_client.get("/api/borrowers/").data["results"]
+        filters = (
+            ("eligibility_status", ("eligible", "ineligible", "unavailable")),
+            (
+                "standing",
+                (
+                    "good_standing",
+                    "first_warning",
+                    "final_warning",
+                    "restricted",
+                    "overdue",
+                ),
+            ),
+            ("active_loans", ("has_loans", "no_loans")),
+        )
+
+        for parameter, values in filters:
+            for value in values:
+                if parameter == "active_loans":
+                    expected = {
+                        row["unb_id"]
+                        for row in all_rows
+                        if (row["active_loans_count"] > 0) == (value == "has_loans")
+                    }
+                else:
+                    expected = {
+                        row["unb_id"] for row in all_rows if row[parameter] == value
+                    }
+                filtered = borrower_client.get(
+                    "/api/borrowers/", {parameter: value}
+                )
+
+                assert filtered.status_code == 200
+                assert {row["unb_id"] for row in filtered.data["results"]} == expected
+
+
+def test_borrower_list_combines_search_and_filters(
+    borrower_client, borrower_filter_records
+):
+    with patch(
+        "lending.views.timezone.localdate",
+        return_value=borrower_filter_records["today"],
+    ):
+        response = borrower_client.get(
+            "/api/borrowers/",
+            {
+                "search": "first_warning_user",
+                "eligibility_status": "eligible",
+                "standing": "first_warning",
+                "active_loans": "no_loans",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.data["count"] == 1
+    assert [row["unb_id"] for row in response.data["results"]] == ["FILTER-FIRST"]
+
+
+@pytest.mark.parametrize(
+    ("parameter", "value"),
+    [
+        ("eligibility_status", "pending"),
+        ("standing", "warning"),
+        ("active_loans", "active"),
+    ],
+)
+def test_borrower_list_rejects_invalid_filters(
+    borrower_client, parameter, value
+):
+    response = borrower_client.get("/api/borrowers/", {parameter: value})
+
+    assert response.status_code == 400
+    assert parameter in response.data
+
+
+def test_borrower_list_paginates_after_filters(
+    borrower_client, borrower_filter_records
+):
+    borrowers = [
+        create_borrower(
+            unb_id=f"PAGE-{index:03d}",
+            first_name=f"Pageable Borrower {index:02d}",
+        )
+        for index in range(22)
+    ]
+    AnnualBorrowerRosterEntry.objects.bulk_create(
+        [
+            AnnualBorrowerRosterEntry(
+                annual_roster=borrower_filter_records["roster"],
+                borrower=borrower,
+                username=f"pageable_{index}",
+            )
+            for index, borrower in enumerate(borrowers)
+        ]
+    )
+
+    with patch(
+        "lending.views.timezone.localdate",
+        return_value=borrower_filter_records["today"],
+    ):
+        response = borrower_client.get(
+            "/api/borrowers/",
+            {
+                "page": 2,
+                "search": "Pageable",
+                "eligibility_status": "eligible",
+                "standing": "good_standing",
+                "active_loans": "no_loans",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.data["count"] == 22
+    assert response.data["next"] is None
+    assert response.data["previous"] is not None
+    assert len(response.data["results"]) == 2
+
+
+def test_created_and_updated_borrowers_are_filtered_by_current_values(
+    borrower_client,
+):
+    created = borrower_client.post(
+        "/api/borrowers/",
+        {
+            "unb_id": "FILTER-MANUAL",
+            "first_name": "Created",
+            "last_name": "Borrower",
+        },
+        format="json",
+    )
+
+    assert created.status_code == 201
+    assert created.data["eligibility_status"] == "ineligible"
+    ineligible = borrower_client.get(
+        "/api/borrowers/", {"eligibility_status": "ineligible"}
+    )
+    unavailable = borrower_client.get(
+        "/api/borrowers/", {"eligibility_status": "unavailable"}
+    )
+    assert "FILTER-MANUAL" in {row["unb_id"] for row in ineligible.data["results"]}
+    assert "FILTER-MANUAL" not in {row["unb_id"] for row in unavailable.data["results"]}
+
+    updated = borrower_client.patch(
+        f"/api/borrowers/{created.data['borrower_id']}/",
+        {"first_name": "Renamed"},
+        format="json",
+    )
+
+    assert updated.status_code == 200
+    assert updated.data["first_name"] == "Renamed"
+    old_search = borrower_client.get(
+        "/api/borrowers/",
+        {"search": "Created", "eligibility_status": "ineligible"},
+    )
+    new_search = borrower_client.get(
+        "/api/borrowers/",
+        {"search": "Renamed", "eligibility_status": "ineligible"},
+    )
+    assert old_search.data["count"] == 0
+    assert [row["unb_id"] for row in new_search.data["results"]] == [
+        "FILTER-MANUAL"
+    ]
+
+
+def test_borrower_detail_status_and_open_loan_count_match_borrower_list(
+    borrower_client, borrower_filter_records
+):
+    with patch(
+        "lending.views.timezone.localdate",
+        return_value=borrower_filter_records["today"],
+    ):
+        list_response = borrower_client.get("/api/borrowers/")
+
+    assert list_response.status_code == 200
+    list_rows = {
+        row["unb_id"]: row for row in list_response.data["results"]
+    }
+
+    for key in (
+        "good",
+        "first_warning",
+        "final_warning",
+        "restricted",
+        "overdue",
+        "unauthorized",
+    ):
+        borrower = borrower_filter_records[key]
+        detail = borrower_client.get(f"/api/borrowers/{borrower.borrower_id}/")
+        list_row = list_rows[borrower.unb_id]
+
+        assert detail.status_code == 200
+        assert detail.data["eligibility_status"] == list_row["eligibility_status"]
+        assert detail.data["standing"] == list_row["standing"]
+        assert detail.data["active_loans_count"] == list_row["active_loans_count"]
+
+    assert {
+        key: list_rows[borrower_filter_records[key].unb_id]["eligibility_status"]
+        for key in (
+            "good",
+            "first_warning",
+            "final_warning",
+            "restricted",
+            "overdue",
+            "unauthorized",
+        )
+    } == {
+        "good": "eligible",
+        "first_warning": "eligible",
+        "final_warning": "eligible",
+        "restricted": "ineligible",
+        "overdue": "ineligible",
+        "unauthorized": "ineligible",
+    }
+
+    assert list_rows["FILTER-GOOD"]["active_loans_count"] == 1
+
+
 @pytest.mark.parametrize("role", ["TECHNICIAN", "ADMINISTRATOR"])
 def test_loan_roles_allowed(db, role):
     user = get_user_model().objects.create_user(username="loan-reader", role=role)
@@ -274,6 +861,100 @@ def test_loan_exact_response_and_all_statuses(borrower_client, loan_data):
     assert response.data[3]["actual_return_date"] == "2026-11-13"
     assert response.data[3]["return_condition"] == "Intact"
     assert response.data[4]["return_condition"] == "Damaged"
+
+
+def test_loan_borrower_filter_returns_all_selected_borrower_history(
+    borrower_client, loan_data
+):
+    response = borrower_client.get(
+        "/api/loans/",
+        {"borrower_unb_id": loan_data.borrower.unb_id},
+    )
+
+    assert response.status_code == 200
+    assert loan_ids(response) == [loan.pk for loan in loan_data.loans]
+    assert {row["status"] for row in response.data} == {
+        "overdue",
+        "on_loan",
+        "returned",
+    }
+
+
+def test_loan_borrower_filter_does_not_match_partial_unb_id(
+    borrower_client, loan_data
+):
+    other_borrower = create_borrower(
+        unb_id=f"{loan_data.borrower.unb_id}-EXTRA",
+        first_name="Grace",
+        last_name="Hopper",
+    )
+    other_asset = Asset.objects.create(
+        type=loan_data.loans[0].asset.type,
+        name="Other instrument",
+        asset_identifier="OTHER-LOAN",
+    )
+    other_loan = Loan.objects.create(
+        asset=other_asset,
+        borrower=other_borrower,
+        checkout_date=loan_data.today,
+        expected_return_date=loan_data.today,
+    )
+
+    response = borrower_client.get(
+        "/api/loans/",
+        {"borrower_unb_id": loan_data.borrower.unb_id},
+    )
+
+    assert response.status_code == 200
+    assert loan_ids(response) == [loan.pk for loan in loan_data.loans]
+    assert other_loan.pk not in loan_ids(response)
+
+
+def test_loan_borrower_filter_excludes_unrelated_equipment_name_matches(
+    borrower_client, loan_data
+):
+    other_borrower = create_borrower(
+        unb_id="UNB-OTHER",
+        first_name="Grace",
+        last_name="Hopper",
+    )
+    matching_asset = Asset.objects.create(
+        type=loan_data.loans[0].asset.type,
+        name=f"{loan_data.borrower.unb_id} meter",
+        asset_identifier="OTHER-MATCH",
+    )
+    unrelated_loan = Loan.objects.create(
+        asset=matching_asset,
+        borrower=other_borrower,
+        checkout_date=loan_data.today,
+        expected_return_date=loan_data.today,
+    )
+
+    response = borrower_client.get(
+        "/api/loans/",
+        {"borrower_unb_id": loan_data.borrower.unb_id},
+    )
+
+    assert response.status_code == 200
+    assert loan_ids(response) == [loan.pk for loan in loan_data.loans]
+    assert unrelated_loan.pk not in loan_ids(response)
+
+
+def test_loan_borrower_filter_combines_with_existing_filters(
+    borrower_client, loan_data
+):
+    response = borrower_client.get(
+        "/api/loans/",
+        {
+            "borrower_unb_id": loan_data.borrower.unb_id,
+            "status": "returned",
+            "asset_status": "available",
+            "search": "SHOP-3",
+        },
+    )
+
+    assert response.status_code == 200
+    assert loan_ids(response) == [loan_data.loans[3].pk]
 
 
 def test_loan_name_without_last_name(borrower_client, loan_data):
@@ -332,6 +1013,7 @@ def test_loan_combined_and_individual_filters(borrower_client, loan_data, params
     ({"status": "active"}, "status"), ({"status": ""}, "status"),
     ({"asset_status": "overdue"}, "asset_status"),
     ({"asset_status": "unknown"}, "asset_status"),
+    ({"borrower_unb_id": ""}, "borrower_unb_id"),
     ({"expected_return_from": "not-a-date"}, "expected_return_from"),
     ({"expected_return_to": "2026-02-30"}, "expected_return_to"),
     ({"expected_return_from": "2026-11-14", "expected_return_to": "2026-11-13"}, "expected_return_to"),
@@ -428,8 +1110,13 @@ def test_borrower_detail_returns_identity_and_negligent_damage_status(
     assert response.data == {
         "borrower_id": borrower.borrower_id,
         "unb_id": "UNB-DETAIL",
+        "display_name": "Ada Lovelace",
         "first_name": "Ada",
         "last_name": "Lovelace",
+        "username": "",
+        "active_loans_count": 0,
+        "eligibility_status": "ineligible",
+        "standing": "good_standing",
         "is_manual_enrollment": True,
         "negligent_damage_flag": negligent_damage_flag,
         "unresolved_damage_flag_count": 0,
@@ -500,8 +1187,13 @@ def test_borrower_detail_does_not_change_borrower_list_response(borrower_client)
         {
             "borrower_id": borrower.borrower_id,
             "unb_id": "UNB-LIST-DETAIL",
+            "display_name": "Ada Lovelace",
             "first_name": "Ada",
             "last_name": "Lovelace",
+            "username": "",
+            "active_loans_count": 0,
+            "eligibility_status": "ineligible",
+            "standing": "good_standing",
         }
     ]
 
@@ -682,6 +1374,7 @@ def test_borrower_analytics_preserves_history_and_searches_identity(
         {
             "borrower_id": borrower.borrower_id,
             "unb_id": "UNB-HISTORICAL",
+            "display_name": "Grace Hopper",
             "first_name": "Grace",
             "last_name": "Hopper",
             "total_loans": 1,
@@ -760,6 +1453,49 @@ def test_lending_analytics_exports_excel(borrower_client, path, params, expected
     assert expected_filename in response["Content-Disposition"]
     workbook = load_workbook(BytesIO(response.content), read_only=True)
     assert next(iter(workbook.active.values))
+
+
+def test_borrower_activity_export_uses_effective_display_names(borrower_client):
+    imported = create_borrower(
+        unb_id="UNB-IMPORTED-EXPORT",
+        first_name="",
+        last_name="",
+        is_manual_enrollment=False,
+    )
+    create_borrower(
+        unb_id="UNB-EDITED-EXPORT",
+        first_name="Old",
+        last_name="Name",
+        display_name="Updated Display Name",
+    )
+    create_borrower(
+        unb_id="UNB-LEGACY-EXPORT",
+        first_name="Grace",
+        last_name="Hopper",
+    )
+    technician = get_user_model().objects.get(username="shop-tech")
+    roster = AnnualBorrowerRoster.objects.create(
+        year=2026,
+        imported_by=technician,
+    )
+    AnnualBorrowerRosterEntry.objects.create(
+        annual_roster=roster,
+        borrower=imported,
+        username="imported-login",
+    )
+
+    response = borrower_client.get("/api/analytics/borrowers/", {"export": "xlsx"})
+
+    assert response.status_code == 200
+    workbook = load_workbook(BytesIO(response.content), read_only=True)
+    rows = list(workbook.active.values)
+    assert rows[0][2] == "Borrower Name"
+    names_by_unb_id = {row[1]: row[2] for row in rows[1:]}
+    assert names_by_unb_id == {
+        "UNB-IMPORTED-EXPORT": "imported-login",
+        "UNB-EDITED-EXPORT": "Updated Display Name",
+        "UNB-LEGACY-EXPORT": "Grace Hopper",
+    }
 
 
 def test_borrower_detail_patch_updates_first_name(borrower_client):

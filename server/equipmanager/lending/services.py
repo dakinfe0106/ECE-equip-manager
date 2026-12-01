@@ -3,7 +3,13 @@ from django.utils import timezone
 
 from inventory.models import Asset
 
-from .models import Borrower, DamageFlag, DamageFlagEditAudit, Loan
+from .models import (
+    AnnualBorrowerRosterEntry,
+    Borrower,
+    DamageFlag,
+    DamageFlagEditAudit,
+    Loan,
+)
 
 
 class CheckoutRuleError(Exception):
@@ -19,6 +25,14 @@ def checkout_asset(*, asset_id, borrower_id, expected_return_date):
     borrower = Borrower.objects.select_for_update().get(pk=borrower_id)
     if borrower.is_deleted:
         raise CheckoutRuleError("borrower_id", "This borrower is not active.")
+    if not AnnualBorrowerRosterEntry.objects.filter(
+        annual_roster__is_current=True,
+        borrower=borrower,
+    ).exists():
+        raise CheckoutRuleError(
+            "borrower_id",
+            "This borrower is not authorized by the current annual list.",
+        )
     asset = (
         Asset.objects.select_for_update(of=("self",))
         .select_related("type__category")
@@ -171,6 +185,69 @@ def damage_warning_level_for_count(unresolved_count):
     if unresolved_count == 2:
         return "final_warning"
     return "ineligible"
+
+
+def borrower_restriction_status(
+    *, unresolved_damage_flag_count, has_overdue_loan, is_annual_authorized
+):
+    if has_overdue_loan is True:
+        standing = "overdue"
+    elif has_overdue_loan is None or unresolved_damage_flag_count is None:
+        standing = "not_available"
+    elif unresolved_damage_flag_count >= 3:
+        standing = "restricted"
+    elif unresolved_damage_flag_count == 2:
+        standing = "final_warning"
+    elif unresolved_damage_flag_count == 1:
+        standing = "first_warning"
+    else:
+        standing = "good_standing"
+
+    has_known_restriction = (
+        has_overdue_loan is True
+        or (
+            unresolved_damage_flag_count is not None
+            and unresolved_damage_flag_count >= 3
+        )
+        or is_annual_authorized is False
+    )
+    if has_known_restriction:
+        eligibility_status = "ineligible"
+    elif (
+        unresolved_damage_flag_count is None
+        or has_overdue_loan is None
+        or is_annual_authorized is None
+    ):
+        eligibility_status = "unavailable"
+    else:
+        eligibility_status = "eligible"
+
+    return {
+        "eligibility_status": eligibility_status,
+        "standing": standing,
+    }
+
+
+def borrower_restriction_summary(*, borrower, today=None):
+    today = today or timezone.localdate()
+    unresolved_count = borrower.damage_flags.filter(
+        status=DamageFlag.Status.UNRESOLVED,
+        reviewed_at__isnull=False,
+    ).count()
+    has_overdue_loan = Loan.objects.filter(
+        borrower=borrower,
+        actual_return_date__isnull=True,
+        expected_return_date__lt=today,
+    ).exists()
+    is_annual_authorized = AnnualBorrowerRosterEntry.objects.filter(
+        annual_roster__is_current=True,
+        borrower=borrower,
+    ).exists()
+    return borrower_restriction_status(
+        unresolved_damage_flag_count=unresolved_count,
+        has_overdue_loan=has_overdue_loan,
+        is_annual_authorized=is_annual_authorized,
+    )
 
 
 def damage_flag_summary(*, borrower):
