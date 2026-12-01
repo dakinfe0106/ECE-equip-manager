@@ -13,7 +13,7 @@ from equipmanager.excel import excel_response
 from users.permissions import InventoryRolePermissions
 
 from .analytics_reports import availability_report
-from .models import Asset, Category, EquipmentType
+from .models import Asset, Category, Certification, EquipmentType
 from .serializers import (
     AssetCreateSerializer,
     AssetSerializer,
@@ -21,6 +21,8 @@ from .serializers import (
     CategoryCreateSerializer,
     CategorySerializer,
     CategorySummarySerializer,
+    CertificationCreateSerializer,
+    CertificationSerializer,
     EquipmentTypeCreateSerializer,
     EquipmentTypeLookupSerializer,
     EquipmentTypeSerializer,
@@ -134,6 +136,31 @@ class CategoryLookupList(generics.ListCreateAPIView):
             "A category with this name already exists.",
         )
         return Response(CategorySerializer(category).data, status=status.HTTP_201_CREATED)
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class CertificationListCreate(generics.ListCreateAPIView):
+    queryset = Certification.objects.all().order_by("name", "certification_id")
+    serializer_class = CertificationSerializer
+    permission_classes = (InventoryRolePermissions,)
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return CertificationCreateSerializer
+        return CertificationSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        certification = save_or_raise_duplicate(
+            serializer,
+            "inventory_certification_name_ci_unique",
+            "A certification with this name already exists.",
+        )
+        return Response(
+            CertificationSerializer(certification).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")

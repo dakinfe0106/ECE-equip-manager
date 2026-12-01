@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Asset, Category, EquipmentType
+from .models import Asset, Category, Certification, EquipmentType
 
 
 class AvailabilityAnalyticsQuerySerializer(serializers.Serializer):
@@ -14,6 +14,13 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ("category_id", "name")
         read_only_fields = ("category_id",)
+
+
+class CertificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Certification
+        fields = ("certification_id", "name")
+        read_only_fields = ("certification_id",)
 
 
 class EquipmentTypeSerializer(serializers.ModelSerializer):
@@ -80,6 +87,26 @@ class CategoryCreateSerializer(CategorySerializer):
         # Names stay reserved after soft deletion, so archived categories count too.
         if Category.objects.filter(name__iexact=value).exists():
             raise serializers.ValidationError("A category with this name already exists.")
+        return value
+
+
+class CertificationCreateSerializer(CertificationSerializer):
+    name = serializers.CharField(
+        max_length=255,
+        trim_whitespace=True,
+        error_messages={
+            "blank": "Enter a certification name.",
+            "required": "Enter a certification name.",
+        },
+    )
+
+    def validate_name(self, value):
+        if not value:
+            raise serializers.ValidationError("Enter a certification name.")
+        if Certification.objects.filter(name__iexact=value).exists():
+            raise serializers.ValidationError(
+                "A certification with this name already exists."
+            )
         return value
 
 

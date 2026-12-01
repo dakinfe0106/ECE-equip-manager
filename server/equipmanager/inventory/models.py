@@ -30,6 +30,31 @@ class Category(models.Model):
         return self.name
 
 
+class Certification(models.Model):
+    certification_id = models.AutoField(primary_key=True)
+    name = models.CharField(max_length=255)
+
+    class Meta:
+        ordering = ("name", "certification_id")
+        constraints = (
+            UniqueConstraint(
+                Lower("name"),
+                name="inventory_certification_name_ci_unique",
+            ),
+            CheckConstraint(
+                condition=Q(name=Trim("name")) & ~Q(name=""),
+                name="inventory_certification_name_trimmed_nonempty",
+            ),
+        )
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_text(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class EquipmentType(models.Model):
     type_id = models.AutoField(primary_key=True)
     category = models.ForeignKey(

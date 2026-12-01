@@ -44,6 +44,11 @@ export interface CategoryOption {
   name: string
 }
 
+export interface CertificationOption {
+  certification_id: number
+  name: string
+}
+
 export interface EquipmentTypeOption {
   type_id: number
   name: string
@@ -117,6 +122,10 @@ export function fetchEquipmentTypes(categoryId?: number): Promise<EquipmentTypeO
   return fetchJson(`${apiBaseUrl}/equipment-types/${query}`, 'Equipment type lookup')
 }
 
+export function fetchCertifications(): Promise<CertificationOption[]> {
+  return fetchJson(`${apiBaseUrl}/certifications/`, 'Certification lookup')
+}
+
 function getCsrfToken(): string | undefined {
   if (typeof document === 'undefined') {
     return undefined
@@ -171,6 +180,10 @@ export function createCategory(name: string): Promise<CategoryOption> {
 
 export function createEquipmentType(name: string, categoryId: number): Promise<EquipmentTypeOption> {
   return postJson('/equipment-types/', { name, category_id: categoryId }, 'Equipment type creation')
+}
+
+export function createCertification(name: string): Promise<CertificationOption> {
+  return postJson('/certifications/', { name }, 'Certification creation')
 }
 
 export async function fetchAssets(

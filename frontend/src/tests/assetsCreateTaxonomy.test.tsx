@@ -10,10 +10,18 @@ import AssetsPage from '../pages/AssetsPage'
 import { withAuth } from './authTestUtils'
 
 type Category = { category_id: number; name: string }
-type EquipmentType = { type_id: number; name: string; description: string; category_id: number; category: Category }
+type Certification = { certification_id: number; name: string }
+type EquipmentType = {
+  type_id: number
+  name: string
+  description: string
+  category_id: number
+  category: Category
+}
 
 let categories: Category[] = []
 let types: EquipmentType[] = []
+let certifications: Certification[] = []
 let posts: { path: string; body: Record<string, unknown>; csrf: string | null }[] = []
 let assetCreateFailures = 0
 let categoryRequests = 0
@@ -26,6 +34,7 @@ const server = setupServer(
     categoryRequests += 1
     return HttpResponse.json(categories)
   }),
+  http.get(`${apiBaseUrl}/certifications/`, () => HttpResponse.json(certifications)),
   http.get(`${apiBaseUrl}/equipment-types/`, ({ request }) => {
     const categoryId = new URL(request.url).searchParams.get('category_id')
     return HttpResponse.json(
@@ -38,6 +47,13 @@ const server = setupServer(
     const category = { category_id: categories.length + 10, name: body.name }
     categories.push(category)
     return HttpResponse.json(category, { status: 201 })
+  }),
+  http.post(`${apiBaseUrl}/certifications/`, async ({ request }) => {
+    const body = (await request.json()) as { name: string }
+    posts.push({ path: 'certifications', body, csrf: request.headers.get('X-CSRFToken') })
+    const certification = { certification_id: certifications.length + 30, name: body.name }
+    certifications.push(certification)
+    return HttpResponse.json(certification, { status: 201 })
   }),
   http.post(`${apiBaseUrl}/equipment-types/`, async ({ request }) => {
     const body = (await request.json()) as { name: string; category_id: number }
@@ -101,6 +117,7 @@ beforeEach(() => {
   const tools = { category_id: 1, name: 'Tools' }
   categories = [tools]
   types = [{ type_id: 1, name: 'Drills', description: '', category_id: 1, category: tools }]
+  certifications = []
   posts = []
   assetCreateFailures = 0
   categoryRequests = 0
@@ -148,6 +165,24 @@ describe('Add Asset with a new category or equipment type', () => {
     await screen.findByText('Asset NEW-001 was added successfully.')
     expect(posts.map((post) => post.path)).toEqual(['equipment-types', 'assets'])
     expect(posts[0].body).toEqual({ name: 'Saws', category_id: 1 })
+  })
+
+  it('creates a certification catalog entry', async () => {
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await screen.findByText('No certifications have been created yet.')
+    await user.type(screen.getByLabelText('Add certification'), 'WHMIS')
+    await user.click(screen.getByRole('button', { name: 'Add certification' }))
+
+    expect(await screen.findByText('WHMIS')).toBeTruthy()
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toMatchObject({
+      path: 'certifications',
+      body: { name: 'WHMIS' },
+      csrf: 'test-token',
+    })
   })
 
   it('does not create the category twice when the asset fails and the user tries again', async () => {

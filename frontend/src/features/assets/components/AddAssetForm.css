@@ -135,6 +135,52 @@
   color: #6b7280;
 }
 
+.add-asset__certifications {
+  grid-column: 1 / -1;
+  padding: 1rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.add-asset__certifications h3 {
+  margin: 0;
+  color: #111827;
+  font-size: 0.95rem;
+}
+
+.add-asset__certifications > p {
+  margin: 0;
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.add-asset__certification-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+}
+
+.add-asset__certification-name {
+  color: #344054;
+  font-size: 0.88rem;
+}
+
+.add-asset__certification-create > label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.add-asset__certification-create > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.add-asset__certification-create input {
+  flex: 1 1 180px;
+}
+
 .add-asset__required {
   margin: 1.25rem 0 0;
   color: #6b7280;

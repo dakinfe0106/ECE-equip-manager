@@ -26,6 +26,11 @@ urlpatterns = [
         name="category-equipment-type-list",
     ),
     path(
+        "certifications/",
+        views.CertificationListCreate.as_view(),
+        name="certification-list",
+    ),
+    path(
         "equipment-types/",
         views.EquipmentTypeLookupList.as_view(),
         name="equipment-type-list",

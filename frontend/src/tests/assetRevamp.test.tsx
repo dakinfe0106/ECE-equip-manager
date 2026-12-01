@@ -42,6 +42,7 @@ const server = setupServer(
       category: { category_id: 1, name: 'Tools' },
     },
   ])),
+  http.get(`${apiBaseUrl}/certifications/`, () => HttpResponse.json([])),
   http.post(`${apiBaseUrl}/assets/`, () => HttpResponse.json(asset, { status: 201 })),
 )
 

@@ -3,12 +3,15 @@ import { Link, useNavigate } from 'react-router'
 import {
   AssetLookupError,
   createAsset,
+  createCertification,
   createCategory,
   createEquipmentType,
   fetchCategories,
+  fetchCertifications,
   fetchEquipmentTypes,
   type CategoryOption,
   type AssetRecord,
+  type CertificationOption,
   type EquipmentTypeOption,
 } from '../api'
 import './AddAssetForm.css'
@@ -52,6 +55,12 @@ export default function AddAssetForm({
   const [newTypeName, setNewTypeName] = useState('')
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [equipmentTypes, setEquipmentTypes] = useState<EquipmentTypeOption[]>([])
+  const [certifications, setCertifications] = useState<CertificationOption[]>([])
+  const [newCertificationName, setNewCertificationName] = useState('')
+  const [isLoadingCertifications, setIsLoadingCertifications] = useState(true)
+  const [isCreatingCertification, setIsCreatingCertification] = useState(false)
+  const [certificationError, setCertificationError] = useState('')
+  const [certificationSuccess, setCertificationSuccess] = useState('')
   const [isLoadingCategories, setIsLoadingCategories] = useState(true)
   const [isLoadingTypes, setIsLoadingTypes] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -80,6 +89,24 @@ export default function AddAssetForm({
   }, [])
 
   useEffect(() => {
+    let isCurrent = true
+    fetchCertifications()
+      .then((items) => {
+        if (isCurrent) setCertifications(items)
+      })
+      .catch((loadError: unknown) => {
+        if (isCurrent) setCertificationError(getErrorMessage(loadError))
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingCertifications(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  useEffect(() => {
     if (!categoryId || categoryId === createNew) {
       return
     }
@@ -100,6 +127,34 @@ export default function AddAssetForm({
       isCurrent = false
     }
   }, [categoryId])
+
+  function chooseEquipmentType(nextTypeId: string) {
+    setEquipmentTypeId(nextTypeId)
+  }
+
+  async function handleCreateCertification() {
+    const trimmedName = newCertificationName.trim()
+    if (!trimmedName) {
+      setCertificationError('Enter a certification name.')
+      return
+    }
+
+    setCertificationError('')
+    setCertificationSuccess('')
+    setIsCreatingCertification(true)
+    try {
+      const certification = await createCertification(trimmedName)
+      setCertifications((current) =>
+        [...current, certification].sort((a, b) => a.name.localeCompare(b.name)),
+      )
+      setNewCertificationName('')
+      setCertificationSuccess(`${certification.name} was added to the certification list.`)
+    } catch (createError: unknown) {
+      setCertificationError(getErrorMessage(createError))
+    } finally {
+      setIsCreatingCertification(false)
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -269,7 +324,7 @@ export default function AddAssetForm({
                 name="equipment_type_id"
                 value={equipmentTypeId}
                 onChange={(event) => {
-                  setEquipmentTypeId(event.target.value)
+                  chooseEquipmentType(event.target.value)
                   setError('')
                 }}
                 disabled={!categoryId || isLoadingTypes}
@@ -311,6 +366,52 @@ export default function AddAssetForm({
               />
             </div>
           )}
+
+          <section className="add-asset__field add-asset__certifications" aria-labelledby="certification-catalog-title">
+            <h3 id="certification-catalog-title">Certification catalog</h3>
+            <p>Certifications available for equipment workflows.</p>
+            {isLoadingCertifications ? (
+              <p role="status">Loading certifications…</p>
+            ) : certifications.length === 0 ? (
+              <p>No certifications have been created yet.</p>
+            ) : (
+              <div className="add-asset__certification-list">
+                {certifications.map((certification) => (
+                  <span
+                    key={certification.certification_id}
+                    className="add-asset__certification-name"
+                  >
+                    {certification.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="add-asset__certification-create">
+              <label htmlFor="new-certification-name">Add certification</label>
+              <div>
+                <input
+                  id="new-certification-name"
+                  value={newCertificationName}
+                  onChange={(event) => {
+                    setNewCertificationName(event.target.value)
+                    setCertificationError('')
+                  }}
+                  maxLength={255}
+                  placeholder="e.g. WHMIS"
+                />
+                <button
+                  className="add-asset__button add-asset__button--secondary"
+                  type="button"
+                  disabled={isCreatingCertification || isLoadingCertifications}
+                  onClick={handleCreateCertification}
+                >
+                  {isCreatingCertification ? 'Adding…' : 'Add certification'}
+                </button>
+              </div>
+            </div>
+            {certificationError && <p className="add-asset__message add-asset__message--error" role="alert">{certificationError}</p>}
+            {certificationSuccess && <p className="add-asset__message add-asset__message--success" role="status">{certificationSuccess}</p>}
+          </section>
 
           <div className="add-asset__field">
             <label htmlFor="acquisition-date">Acquisition date</label>
