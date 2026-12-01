@@ -527,16 +527,24 @@ def test_model_save_normalizes_inventory_text(db):
     assert asset.name == "Multimeter"
 
 
+def violated_constraint(excinfo):
+    return getattr(getattr(excinfo.value.__cause__, "diag", None), "constraint_name", None)
+
+
 def test_database_constraints_reject_untrimmed_inventory_strings(
     inventory_type,
 ):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Category.objects.bulk_create([Category(name="  New category  ")])
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
+        Category.objects.bulk_create([Category(name="  New category  ", name_key="newcategory")])
+    assert violated_constraint(excinfo) == "inventory_category_name_trimmed_nonempty"
 
-    with pytest.raises(IntegrityError), transaction.atomic():
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
         EquipmentType.objects.bulk_create(
-            [EquipmentType(category=inventory_type.category, name="  New type  ")]
+            [EquipmentType(
+                    category=inventory_type.category, name="  New type  ", name_key="newtype"
+                )]
         )
+    assert violated_constraint(excinfo) == "inventory_equipment_type_name_trimmed_nonempty"
 
     with pytest.raises(IntegrityError), transaction.atomic():
         Asset.objects.bulk_create(
@@ -564,13 +572,17 @@ def test_database_constraints_reject_untrimmed_inventory_strings(
 def test_database_constraints_reject_empty_required_inventory_strings(
     inventory_type,
 ):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Category.objects.bulk_create([Category(name="")])
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
+        Category.objects.bulk_create([Category(name="", name_key="placeholder")])
+    assert violated_constraint(excinfo) == "inventory_category_name_trimmed_nonempty"
 
-    with pytest.raises(IntegrityError), transaction.atomic():
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
         EquipmentType.objects.bulk_create(
-            [EquipmentType(category=inventory_type.category, name="")]
+            [EquipmentType(
+                    category=inventory_type.category, name="", name_key="placeholder"
+                )]
         )
+    assert violated_constraint(excinfo) == "inventory_equipment_type_name_trimmed_nonempty"
 
     with pytest.raises(IntegrityError), transaction.atomic():
         Asset.objects.bulk_create(
@@ -1114,8 +1126,11 @@ def test_category_create_rejects_duplicates_ignoring_case_and_archived(
     )
 
     assert active_duplicate.status_code == 400
-    assert active_duplicate.data["name"] == ["A category with this name already exists."]
+    assert active_duplicate.data["name"] == ['A category named "Tools" already exists.']
     assert archived_duplicate.status_code == 400
+    assert archived_duplicate.data["name"] == [
+        'A category named "Archived Gear" already exists (archived).'
+    ]
 
 
 def test_category_create_rejects_blank_name(authenticated_client):
@@ -1159,7 +1174,7 @@ def test_equipment_type_create_rejects_duplicate_name_in_same_category_only(
 
     assert same_category.status_code == 400
     assert same_category.data["name"] == [
-        "An equipment type with this name already exists in this category."
+        'An equipment type named "Power tools" already exists in this category.'
     ]
     assert other_category_response.status_code == 201
 

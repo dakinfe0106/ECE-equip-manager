@@ -14,6 +14,7 @@
   - Required strings must be nonempty after trimming. A database check constraint rejects empty or untrimmed values as the final guard.
   - Optional strings (`EquipmentType.description`, `Borrower.last_name`) are trimmed on input and may be empty.
   - Values keep the case they were entered in. Where a column is unique ignoring case, a unique constraint on `Lower(<column>)` enforces it.
+  - Category and equipment type names are compared by a name key: lowercase letters and digits only, minus one trailing `s` (`Multi-meters`, `multimeter`, and `Multimeter` all match). The key is stored in `name_key`; the name keeps its spelling.
   - Application validation produces user-facing errors; constraints are the final guard. See [Backend.md](Backend.md#models) for the implementation pattern.
 - `NULL` is only allowed where explicitly marked **Yes**.
 - `is_deleted` defaults to `False`; soft-deleted records remain in storage and should be excluded from normal active lists and new operations.
@@ -28,7 +29,8 @@
 | Column      | Type         | Nullable | Constraints/default                                              |
 | ----------- | ------------ | -------- | ---------------------------------------------------------------- |
 | category_id | int          | No       | PK                                                               |
-| name        | varchar(255) | No       | Trimmed, nonempty; unique ignoring case, including soft-deleted |
+| name        | varchar(255) | No       | Trimmed, nonempty; spelling kept as entered                      |
+| name_key    | varchar(255) | No       | Generated from `name` (section 1); nonempty; unique, including soft-deleted |
 | is_deleted  | boolean      | No       | Default `False`                                                  |
 
 ### EquipmentType
@@ -37,7 +39,8 @@
 | ----------- | ------------ | -------- | -------------------------------------------------------------------------------- |
 | type_id     | int          | No       | PK                                                                               |
 | category_id | int          | No       | FK → Category.category_id (`PROTECT`)                                                     |
-| name        | varchar(255) | No       | Trimmed, nonempty; unique within category ignoring case, including soft-deleted |
+| name        | varchar(255) | No       | Trimmed, nonempty; spelling kept as entered                                      |
+| name_key    | varchar(255) | No       | Generated from `name` (section 1); nonempty; unique within category, including soft-deleted |
 | description | text         | No       | Default empty string `""`; trimmed                                               |
 | is_deleted  | boolean      | No       | Default `False`                                                                  |
 
@@ -224,7 +227,7 @@ is required.
 
 ### Naming, deletion, and restoration
 
-1. Trim whitespace from all string input as described in section 1. Uniqueness for category, equipment type, and certification names and for asset IDs is case-insensitive. Name and identifier reservations continue across soft deletion.
+1. Trim whitespace from all string input as described in section 1. Category and equipment type names are unique by name key (section 1); certification names and asset IDs are unique ignoring case. A rejected name reports the existing record's name and whether it is archived. Name and identifier reservations continue across soft deletion.
 2. Soft-delete `Category`, `EquipmentType`, `Asset`, `Borrower`, and `SystemUser`; do not cascade soft-deletion through related tables.
 3. Prevent deletion of a category with active dependent equipment types, an equipment type with active dependent assets, or an asset with an open loan or maintenance record. Deactivated/soft-deleted records are unavailable for new operations, but existing transaction history stays accessible to authorized users.
 4. Restore an existing record by clearing `is_deleted`, not by inserting a duplicate. `Certification` and join-table associations are not part of the general soft-delete workflow; changes to them must be deliberate and preserve transaction-related semantics.
@@ -246,7 +249,7 @@ Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only a
 
 - Implement the model fields and constraints above, including check constraints on date ordering and loan return completeness; use Django `TextChoices` for enumerated fields, storing the values exactly as listed above.
 - Declare each primary key with the name shown in section 2, for example `category_id = models.AutoField(primary_key=True)`. Join models use `models.CompositePrimaryKey` on their two foreign keys.
-- For required strings, add a `CheckConstraint` that rejects empty or untrimmed values. For case-insensitive names, add a `UniqueConstraint` on `Lower('name')` (with `category` for `EquipmentType`). Unique constraints on soft-deletable tables have no condition, so deleted rows keep their names reserved.
+- For required strings, add a `CheckConstraint` that rejects empty or untrimmed values. For Category and EquipmentType, add a `UniqueConstraint` on `name_key` (with `category` for `EquipmentType`) and a check that it is nonempty. For other case-insensitive values, add a `UniqueConstraint` on `Lower(<column>)`. Unique constraints on soft-deletable tables have no condition, so deleted rows keep their names reserved.
 - PostgreSQL conditional `UniqueConstraint` protects active loan and maintenance records. Database constraints do not replace application validation or transactional state transitions.
 - Inspect existing models, migrations, and data before adding constraints; reconcile duplicate names, duplicate IDs, open transactions, and invalid dates before applying them. Never rewrite already-shared migration history casually.
 - Migration changes require accompanying updates to this file and tests for uniqueness, invalid states, restoration, and concurrent checkout/maintenance actions.
