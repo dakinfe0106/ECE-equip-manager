@@ -1,4 +1,5 @@
 import { apiBaseUrl } from '../../api'
+import { fetchCsrfToken } from '../auth/api'
 import { sessionFetch } from '../auth/sessionFetch'
 import type { DamageWarningLevel } from './types'
 
@@ -107,19 +108,13 @@ export async function fetchBorrowerDetails(
 export async function createBorrower(
   data: BorrowerCreateInput,
 ): Promise<BorrowerRecord> {
-  const csrftoken =
-    typeof document !== 'undefined'
-      ? document.cookie
-          .split('; ')
-          .find((row) => row.startsWith('csrftoken='))
-          ?.split('=')[1]
-      : null
+  const csrftoken = await fetchCsrfToken()
 
   const response = await sessionFetch(`${apiBaseUrl}/borrowers/`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(csrftoken ? { 'X-CSRFToken': csrftoken } : {}),
+      'X-CSRFToken': csrftoken,
     },
     credentials: 'include',
     body: JSON.stringify(data),
@@ -137,19 +132,13 @@ export async function updateBorrower(
   borrowerId: number,
   data: BorrowerUpdateInput,
 ): Promise<BorrowerDetailsRecord> {
-  const csrftoken =
-    typeof document !== 'undefined'
-      ? document.cookie
-          .split('; ')
-          .find((row) => row.startsWith('csrftoken='))
-          ?.split('=')[1]
-      : null
+  const csrftoken = await fetchCsrfToken()
 
   const response = await sessionFetch(`${apiBaseUrl}/borrowers/${borrowerId}/`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      ...(csrftoken ? { 'X-CSRFToken': csrftoken } : {}),
+      'X-CSRFToken': csrftoken,
     },
     credentials: 'include',
     body: JSON.stringify(data),

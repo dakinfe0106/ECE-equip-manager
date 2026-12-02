@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { csrfHandler } from './csrfHandler'
 import { MemoryRouter } from 'react-router'
 import { apiBaseUrl } from '../api'
 import type { AssetRecord } from '../features/assets/api'
@@ -27,6 +28,7 @@ const makeAsset = (id: number): AssetRecord => ({
 
 // Behaves like the backend: ordered by asset_id, 20 per page, search matches ID or name.
 const server = setupServer(
+  csrfHandler,
   http.get(`${apiBaseUrl}/assets/`, ({ request }) => {
     const params = new URL(request.url).searchParams
     requested.push(params)

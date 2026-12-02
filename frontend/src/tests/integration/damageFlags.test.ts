@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { csrfHandler, TEST_CSRF_TOKEN } from '../csrfHandler'
 import { apiBaseUrl } from '../../api'
 import {
   createDamageFlag,
@@ -40,6 +41,7 @@ const apiFlag = {
 }
 
 const server = setupServer(
+  csrfHandler,
   http.get(`${apiBaseUrl}/borrowers/:borrowerId/damage-flags/`, () => HttpResponse.json({
     count: 1,
     results: [apiFlag],
@@ -75,10 +77,12 @@ describe('Damage flags API client', () => {
 
   it('creates a reviewed incident without sending client-controlled identity', async () => {
     let requestBody: unknown
+    let csrfHeader: string | null = null
     server.use(http.post(
       `${apiBaseUrl}/borrowers/:borrowerId/damage-flags/`,
       async ({ request }) => {
         requestBody = await request.json()
+        csrfHeader = request.headers.get('X-CSRFToken')
         return HttpResponse.json({ damage_flag: apiFlag, summary }, { status: 201 })
       },
     ))
@@ -94,6 +98,7 @@ describe('Damage flags API client', () => {
     const result = await createDamageFlag(payload)
 
     expect(result.damage_flag.id).toBe('17')
+    expect(csrfHeader).toBe(TEST_CSRF_TOKEN)
     expect(requestBody).toEqual({
       equipment_id: 7,
       incident_date: '2026-10-19',

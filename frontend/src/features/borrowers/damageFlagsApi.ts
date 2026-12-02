@@ -1,4 +1,5 @@
 import { apiBaseUrl } from '../../api'
+import { fetchCsrfToken } from '../auth/api'
 import { sessionFetch } from '../auth/sessionFetch'
 import type {
   DamageFlag,
@@ -49,16 +50,11 @@ async function responseError(response: Response, action: string): Promise<Damage
   return new DamageFlagRequestError(response.status, message)
 }
 
-function csrfHeaders(): Headers {
-  const headers = new Headers({ 'Content-Type': 'application/json' })
-  if (typeof document === 'undefined') return headers
-
-  const token = document.cookie
-    .split('; ')
-    .find((cookie) => cookie.startsWith('csrftoken='))
-    ?.slice('csrftoken='.length)
-  if (token) headers.set('X-CSRFToken', decodeURIComponent(token))
-  return headers
+async function csrfHeaders(): Promise<Headers> {
+  return new Headers({
+    'Content-Type': 'application/json',
+    'X-CSRFToken': await fetchCsrfToken(),
+  })
 }
 
 function toDamageFlag(flag: ApiDamageFlag): DamageFlag {
@@ -95,7 +91,7 @@ export async function createDamageFlag(
     {
       method: 'POST',
       credentials: 'include',
-      headers: csrfHeaders(),
+      headers: await csrfHeaders(),
       body: JSON.stringify({
         equipment_id: payload.equipment_id,
         incident_date: payload.incident_date,
@@ -119,7 +115,7 @@ export async function updateDamageFlag(
     {
       method: 'PATCH',
       credentials: 'include',
-      headers: csrfHeaders(),
+      headers: await csrfHeaders(),
       body: JSON.stringify({
         equipment_id: payload.equipment_id,
         incident_date: payload.incident_date,
@@ -142,7 +138,7 @@ export async function resolveDamageFlag(
     {
       method: 'POST',
       credentials: 'include',
-      headers: csrfHeaders(),
+      headers: await csrfHeaders(),
       body: JSON.stringify({ resolution_reason: resolutionReason }),
     },
   )

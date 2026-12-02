@@ -1,5 +1,6 @@
 
 import { apiBaseUrl } from '../../api'
+import { fetchCsrfToken } from '../auth/api'
 import { sessionFetch } from '../auth/sessionFetch'
 import type { LoanFilters, LoanRecord } from './types'
 
@@ -83,18 +84,7 @@ export async function createLoan(
     'Content-Type': 'application/json',
   })
 
-  const csrfCookie = typeof document === 'undefined'
-    ? undefined
-    : document.cookie
-        .split('; ')
-        .find((cookie) => cookie.startsWith('csrftoken='))
-
-  if (csrfCookie) {
-    headers.set(
-      'X-CSRFToken',
-      decodeURIComponent(csrfCookie.slice('csrftoken='.length)),
-    )
-  }
+  headers.set('X-CSRFToken', await fetchCsrfToken())
 
   const response = await sessionFetch(`${apiBaseUrl}/loans/`, {
     method: 'POST',
@@ -165,18 +155,7 @@ export async function extendLoan(
     'Content-Type': 'application/json',
   })
 
-  const csrfCookie = typeof document === 'undefined'
-    ? undefined
-    : document.cookie
-        .split('; ')
-        .find((cookie) => cookie.startsWith('csrftoken='))
-
-  if (csrfCookie) {
-    headers.set(
-      'X-CSRFToken',
-      decodeURIComponent(csrfCookie.slice('csrftoken='.length)),
-    )
-  }
+  headers.set('X-CSRFToken', await fetchCsrfToken())
 
   const response = await sessionFetch(
     `${apiBaseUrl}/loans/${loanId}/`,
@@ -257,18 +236,7 @@ export async function returnLoan(
     'Content-Type': 'application/json',
   })
 
-  const csrfCookie = typeof document === 'undefined'
-    ? undefined
-    : document.cookie
-        .split('; ')
-        .find((cookie) => cookie.startsWith('csrftoken='))
-
-  if (csrfCookie) {
-    headers.set(
-      'X-CSRFToken',
-      decodeURIComponent(csrfCookie.slice('csrftoken='.length)),
-    )
-  }
+  headers.set('X-CSRFToken', await fetchCsrfToken())
 
   const response = await sessionFetch(
     `${apiBaseUrl}/loans/${loanId}/return/`,

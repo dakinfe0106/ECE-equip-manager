@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { csrfHandler, TEST_CSRF_TOKEN } from './csrfHandler'
 import { MemoryRouter } from 'react-router'
 import { apiBaseUrl } from '../api'
 import AssetsPage from '../pages/AssetsPage'
@@ -19,6 +20,7 @@ let assetCreateFailures = 0
 let categoryRequests = 0
 
 const server = setupServer(
+  csrfHandler,
   http.get(`${apiBaseUrl}/assets/`, () =>
     HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
   ),
@@ -104,7 +106,6 @@ beforeEach(() => {
   posts = []
   assetCreateFailures = 0
   categoryRequests = 0
-  document.cookie = 'csrftoken=test-token'
 })
 afterEach(() => {
   cleanup()
@@ -130,7 +131,7 @@ describe('Add Asset with a new category or equipment type', () => {
     expect(posts[0].body).toEqual({ name: 'Test Equipment' })
     expect(posts[1].body).toEqual({ name: 'Multimeters', category_id: 11 })
     expect(posts[2].body.equipment_type_id).toBe(21)
-    expect(posts.every((post) => post.csrf === 'test-token')).toBe(true)
+    expect(posts.every((post) => post.csrf === TEST_CSRF_TOKEN)).toBe(true)
   })
 
   it('creates a new type in an existing category', async () => {

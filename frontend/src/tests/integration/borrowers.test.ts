@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { csrfHandler, TEST_CSRF_TOKEN } from '../csrfHandler'
 import { apiBaseUrl } from '../../api'
 import {
   BorrowerRequestError,
@@ -45,6 +46,7 @@ const updatedBorrowerDetails: BorrowerDetailsRecord = {
 }
 
 const server = setupServer(
+  csrfHandler,
   http.get(`${apiBaseUrl}/borrowers/`, () => HttpResponse.json(response)),
   http.post(`${apiBaseUrl}/borrowers/`, async ({ request }) => {
     const body = (await request.json()) as BorrowerCreateInput
@@ -150,10 +152,12 @@ describe('Borrowers API client', () => {
   it('creates a new borrower successfully via POST', async () => {
     let capturedBody: unknown = null
     let requestedUrl = ''
+    let csrfHeader: string | null = null
 
     server.use(
       http.post(`${apiBaseUrl}/borrowers/`, async ({ request }) => {
         requestedUrl = request.url
+        csrfHeader = request.headers.get('X-CSRFToken')
         capturedBody = await request.json()
         return HttpResponse.json(
           {
@@ -174,6 +178,7 @@ describe('Borrowers API client', () => {
     })
 
     expect(requestedUrl).toBe(`${apiBaseUrl}/borrowers/`)
+    expect(csrfHeader).toBe(TEST_CSRF_TOKEN)
     expect(capturedBody).toEqual({
       unb_id: '3519271',
       first_name: 'Kobi',

@@ -1,4 +1,5 @@
 import { apiBaseUrl } from '../../api'
+import { fetchCsrfToken } from '../auth/api'
 import { sessionFetch } from '../auth/sessionFetch'
 
 export interface AssetRecord {
@@ -117,22 +118,9 @@ export function fetchEquipmentTypes(categoryId?: number): Promise<EquipmentTypeO
   return fetchJson(`${apiBaseUrl}/equipment-types/${query}`, 'Equipment type lookup')
 }
 
-function getCsrfToken(): string | undefined {
-  if (typeof document === 'undefined') {
-    return undefined
-  }
-  return document.cookie
-    .split('; ')
-    .find((cookie) => cookie.startsWith('csrftoken='))
-    ?.slice('csrftoken='.length)
-}
-
 export async function createAsset(asset: AssetCreation): Promise<AssetRecord> {
   const headers = new Headers({ 'Content-Type': 'application/json' })
-  const csrfToken = getCsrfToken()
-  if (csrfToken) {
-    headers.set('X-CSRFToken', decodeURIComponent(csrfToken))
-  }
+  headers.set('X-CSRFToken', await fetchCsrfToken())
 
   const response = await sessionFetch(`${apiBaseUrl}/assets/`, {
     method: 'POST',
@@ -148,10 +136,7 @@ export async function createAsset(asset: AssetCreation): Promise<AssetRecord> {
 
 async function postJson<T>(path: string, body: unknown, action: string): Promise<T> {
   const headers = new Headers({ 'Content-Type': 'application/json' })
-  const csrfToken = getCsrfToken()
-  if (csrfToken) {
-    headers.set('X-CSRFToken', decodeURIComponent(csrfToken))
-  }
+  headers.set('X-CSRFToken', await fetchCsrfToken())
 
   const response = await sessionFetch(`${apiBaseUrl}${path}`, {
     method: 'POST',
@@ -226,10 +211,7 @@ export async function updateAsset(
   changes: AssetUpdate,
 ): Promise<AssetRecord> {
   const headers = new Headers({ 'Content-Type': 'application/json' })
-  const csrfToken = getCsrfToken()
-  if (csrfToken) {
-    headers.set('X-CSRFToken', decodeURIComponent(csrfToken))
-  }
+  headers.set('X-CSRFToken', await fetchCsrfToken())
 
   const response = await sessionFetch(`${apiBaseUrl}/assets/${assetId}/`, {
     method: 'PATCH',

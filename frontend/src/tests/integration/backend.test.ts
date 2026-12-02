@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { setupServer } from 'msw/node';
+import { csrfHandler, TEST_CSRF_TOKEN } from '../csrfHandler';
 import { http, HttpResponse } from 'msw';
 import { apiBaseUrl, fetchHealthCheck } from '../../api';
 import {
@@ -37,6 +38,7 @@ const equipmentType = {
 };
 
 const server = setupServer(
+    csrfHandler,
     http.get(`${apiBaseUrl}/health/`, () => {
         return HttpResponse.json({ status: 'ok' }, { status: 200 });
     }),
@@ -138,8 +140,10 @@ describe('Health check API client with mocked HTTP', () => {
 
     it('creates an asset using the selected equipment type ID', async () => {
         let requestBody: Record<string, unknown> = {};
+        let csrfHeader: string | null = null;
         server.use(http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
             requestBody = await request.json() as Record<string, unknown>;
+            csrfHeader = request.headers.get('X-CSRFToken');
             return HttpResponse.json(asset, { status: 201 });
         }));
 
@@ -151,6 +155,7 @@ describe('Health check API client with mocked HTTP', () => {
         });
 
         expect(createdAsset).toEqual(asset);
+        expect(csrfHeader).toBe(TEST_CSRF_TOKEN);
         expect(requestBody).toEqual({
             asset_identifier: 'SHOP-001',
             name: 'Cordless drill',

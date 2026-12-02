@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { csrfHandler } from './csrfHandler'
 import { MemoryRouter } from 'react-router'
 import { apiBaseUrl } from '../api'
 import AppRoutes from '../AppRoutes'
@@ -24,6 +25,7 @@ const asset = {
 }
 
 const server = setupServer(
+  csrfHandler,
   http.get(`${apiBaseUrl}/assets/`, () => HttpResponse.json({
     count: 1,
     next: null,

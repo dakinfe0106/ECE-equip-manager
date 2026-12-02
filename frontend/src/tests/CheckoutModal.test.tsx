@@ -21,6 +21,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { csrfHandler, TEST_CSRF_TOKEN } from './csrfHandler'
 
 import { apiBaseUrl } from '../api'
 import CheckoutModal from '../features/lending/components/CheckoutModal'
@@ -83,6 +84,7 @@ const createdLoan: LoanRecord = {
 }
 
 const server = setupServer(
+    csrfHandler,
     http.get(`${apiBaseUrl}/assets/`, () =>
         HttpResponse.json({
             count: 2,
@@ -211,10 +213,12 @@ describe('CheckoutModal integration', () => {
     it('submits the correct checkout data and reports success', async () => {
         const onSuccess = vi.fn()
         let requestBody: unknown
+        let csrfHeader: string | null = null
 
         server.use(
             http.post(`${apiBaseUrl}/loans/`, async ({ request }) => {
                 requestBody = await request.json()
+                csrfHeader = request.headers.get('X-CSRFToken')
 
                 return HttpResponse.json(createdLoan, {
                     status: 201,
@@ -241,6 +245,7 @@ describe('CheckoutModal integration', () => {
             expect(onSuccess).toHaveBeenCalledWith(createdLoan)
         })
 
+        expect(csrfHeader).toBe(TEST_CSRF_TOKEN)
         expect(requestBody).toEqual({
             asset_id: 104,
             borrower_id: 5,
