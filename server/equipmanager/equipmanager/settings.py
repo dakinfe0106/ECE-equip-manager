@@ -31,7 +31,13 @@ SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        'DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]'
+    ).split(',')
+    if host.strip()
+]
 
 
 # Application definition
@@ -92,6 +98,18 @@ CSRF_TRUSTED_ORIGINS = [
     ).split(',')
     if origin.strip()
 ]
+
+# Deployments behind an HTTPS proxy (such as Railway) where the frontend is
+# served from a different site than the API. Off by default for local HTTP.
+HTTPS_DEPLOYMENT = (
+    os.environ.get('DJANGO_HTTPS_DEPLOYMENT', 'False').lower() == 'true'
+)
+if HTTPS_DEPLOYMENT:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SAMESITE = 'None'
+    CSRF_COOKIE_SAMESITE = 'None'
 
 ROOT_URLCONF = 'equipmanager.urls'
 
