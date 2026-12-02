@@ -165,6 +165,8 @@ The `.env` file contains local values such as:
 ```text
 DJANGO_SECRET_KEY=
 DJANGO_DEBUG=True
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+DJANGO_HTTPS_DEPLOYMENT=False
 
 DB_NAME=equipmanager
 DB_USER=postgres
@@ -370,11 +372,13 @@ The configured frontend stack includes:
 
 Vitest is configured as the frontend test runner. Tailwind CSS is configured in `vite.config.ts` and imported in `src/index.css`; existing global CSS is in its base layer. React Router uses `BrowserRouter` with routes defined in `src/AppRoutes.tsx`. `/login` is public; `/` and `/assets` show the dashboard and inventory, `/borrowers` provides borrower management, `/loans` provides loan history and checkout, `/maintenance` provides maintenance workflows, and `/analytics` shows authenticated analytics reports. Faculty can view analytics but do not have management actions. Asset creation is available behind the login check. Import & Export and Users & Access remain in-progress pages. Unknown paths show a fallback. Interactive authentication tests use jsdom and Testing Library; API tests use MSW.
 
-After pulling tooling changes, run `npm ci` from `frontend/`. No separate Tailwind or Router setup is needed per developer. Use Tailwind classes for component styling and React Router links for internal navigation. When deploying the frontend, configure the host to serve `index.html` for client-side routes while keeping `/api/` requests routed to Django.
+After pulling tooling changes, run `npm ci` from `frontend/`. No separate Tailwind or Router setup is needed per developer. Use Tailwind classes for component styling and React Router links for internal navigation. When deploying the frontend, configure the host to serve `index.html` for client-side routes. See [Deployment (Railway)](#deployment-railway) for the current setup.
 
 For local API configuration, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL` (default `http://localhost:8000/api`). Restart Vite after changing it. Variables prefixed with `VITE_` are exposed to the browser; never put secrets in them. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
 
 The browser frontend calls Django from a different origin. Django provides CORS response headers for origins listed in `CORS_ALLOWED_ORIGINS` in `server/equipmanager/.env` (comma-separated, default `http://localhost:5173`), allowing the browser to read API responses. `CSRF_TRUSTED_ORIGINS` lists origins trusted for session-authenticated writes; it defaults to `CORS_ALLOWED_ORIGINS` when omitted. CORS is not authentication and does not prevent non-browser clients from calling the API. If the frontend runs on a different port or host, add that origin explicitly to both settings; do not enable all origins.
+
+Frontend writes (`POST`, `PATCH`) get their CSRF token from `GET /api/auth/csrf/` through `fetchCsrfToken()` in `src/features/auth/api.ts` and send it as `X-CSRFToken`. Do not read the `csrftoken` cookie from `document.cookie`: when the frontend is deployed on a different domain from the API, the browser does not let frontend code read the API's cookies.
 
 ---
 
@@ -785,6 +789,47 @@ The request reached your view but was not logged in. See [Trying a Protected End
 **Your new endpoint returns `404 Not Found`**
 
 The path is not routed. Check that the route is in the app's `urls.py`, that the URL ends with `/`, and that no other app already uses the same path (all apps share `/api/`). With `DJANGO_DEBUG=True`, the 404 page lists every pattern Django tried.
+
+---
+
+# Deployment (Railway)
+
+The frontend and backend deploy as two Railway services from this repository, each on its own domain.
+
+Railway builds each service with Railpack from a subfolder:
+
+| Service | Root Directory | Watch Paths |
+| --- | --- | --- |
+| Backend | `/server/equipmanager` | `/server/**` |
+| Frontend | `/frontend` | `/frontend/**` |
+
+Railpack detects Django from `requirements.txt` and `manage.py` and serves it with `gunicorn`. If the service does not start, set the start command to `gunicorn equipmanager.wsgi --bind 0.0.0.0:$PORT`. Railpack builds the frontend with `npm run build` and serves `dist/` as a single-page app.
+
+Generate a domain for each service first (**Settings → Networking**); the variables below refer to both domains.
+
+Backend variables:
+
+| Variable | Value |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | A new random secret (see [Generate a Django secret key](#4-generate-a-django-secret-key)) |
+| `DJANGO_DEBUG` | `False` |
+| `DJANGO_ALLOWED_HOSTS` | The backend hostname, without `https://` |
+| `DJANGO_HTTPS_DEPLOYMENT` | `True` |
+| `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS` | `https://` plus the frontend hostname, without a trailing slash |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | The deployment database. For a Railway PostgreSQL service named `Postgres`: `${{Postgres.PGDATABASE}}`, `${{Postgres.PGUSER}}`, `${{Postgres.PGPASSWORD}}`, `${{Postgres.PGHOST}}`, `${{Postgres.PGPORT}}` |
+| `RAILPACK_PYTHON_VERSION` | `3.14` |
+
+Frontend variables:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_API_URL` | `https://` plus the backend hostname, followed by `/api` |
+
+`VITE_API_URL` is built into the frontend, so redeploy the frontend after changing it.
+
+`DJANGO_HTTPS_DEPLOYMENT=True` trusts Railway's `X-Forwarded-Proto` header and marks the session and CSRF cookies `Secure` and `SameSite=None`. Browsers treat each `*.up.railway.app` domain as a separate site, so session login across the two services needs these cookie settings. Leave it `False` for local HTTP development.
+
+The deployment owner applies migrations to the deployment database (see [docs/Architecture.md](Architecture.md)), for example with `python manage.py migrate` from a shell on the backend service (`railway ssh`). A new database also needs a first account: run `python manage.py createsuperuser` there. `railway run` executes on your own machine and cannot reach Railway's private database host.
 
 ---
 

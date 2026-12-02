@@ -37,7 +37,7 @@ npm run build       # also type-checks
 
 ```text
 src/
-├── api.ts              # Shared: apiBaseUrl, getCsrfToken()
+├── api.ts              # Shared: apiBaseUrl
 ├── App.tsx             # Layout shell: Sidebar + <Outlet />
 ├── AppRoutes.tsx       # All routes
 ├── components/
@@ -63,7 +63,7 @@ Follow the pattern in `features/assets/api.ts`:
 
 - Build URLs from `apiBaseUrl` (set by `VITE_API_URL`). Never hard-code the host.
 - Send `credentials: 'include'` on every request to a protected endpoint, so the Django session cookie is sent.
-- On `POST`, `PATCH`, and `DELETE`, send the `X-CSRFToken` header from `getCsrfToken()`.
+- On `POST`, `PATCH`, and `DELETE`, send the `X-CSRFToken` header with the token from `await fetchCsrfToken()` (`features/auth/api.ts`). Do not read the `csrftoken` cookie from `document.cookie`: a frontend deployed on a different domain from the API cannot read the API's cookies. In MSW tests, register `csrfHandler` from `src/tests/csrfHandler.ts`.
 - Type every request and response. Keep the backend's field names (`asset_id`, `acquisition_date`). Do not use `any`.
 - Paginated lists return `{ count, next, previous, results }`.
 - On failure, throw a typed error that carries the HTTP status (see `AssetLookupError` and `CategoryRequestError`).
