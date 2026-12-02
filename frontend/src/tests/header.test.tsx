@@ -29,10 +29,10 @@ describe('Shared page header', () => {
     ['/maintenance', 'Maintenance'],
     ['/analytics', 'Analytics'],
     ['/import-export', 'Import & Export'],
-    ['/users', 'Users & Access'],
+    ['/users', 'Technician Accounts'],
   ])('appears in the application layout at %s with the current page name', (path, title) => {
     const html = renderToString(
-      <MemoryRouter initialEntries={[path]}>{withAuth(<AppRoutes />, { ...technicianAuth, user: { ...technicianAuth.user!, role: 'ADMINISTRATOR', role_label: 'Administrator' } })}</MemoryRouter>,
+      <MemoryRouter initialEntries={[path]}>{withAuth(<AppRoutes />, technicianAuth)}</MemoryRouter>,
     )
     const container = document.createElement('div')
     container.innerHTML = html
