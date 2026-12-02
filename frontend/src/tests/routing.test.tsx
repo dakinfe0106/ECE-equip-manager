@@ -58,3 +58,31 @@ describe('Application routes', () => {
     expect(html).not.toContain('Add New Asset')
   })
 })
+
+// Technician account management is restricted independently of other application roles.
+describe('Technician account route', () => {
+  it('renders for a Technician', () => {
+    const html = renderToString(
+      <MemoryRouter initialEntries={['/users']}>
+        {withAuth(<AppRoutes />)}
+      </MemoryRouter>,
+    )
+    expect(html).toContain('Technician Accounts')
+    expect(html).toContain('Create and deactivate accounts for authorized ECE Shop technicians.')
+    expect(html).not.toContain('Page not found')
+  })
+
+  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access without changing their other roles', (role) => {
+    const otherRoleAuth = {
+      ...technicianAuth,
+      user: { ...technicianAuth.user!, role, role_label: role === 'FACULTY' ? 'Faculty' : 'Administrator' },
+    }
+    const html = renderToString(
+      <MemoryRouter initialEntries={['/users']}>
+        {withAuth(<AppRoutes />, otherRoleAuth)}
+      </MemoryRouter>,
+    )
+    expect(html).toContain('Access denied')
+    expect(html).not.toContain('Create and deactivate accounts for authorized ECE Shop technicians.')
+  })
+})

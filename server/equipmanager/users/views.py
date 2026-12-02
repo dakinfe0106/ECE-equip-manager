@@ -27,10 +27,15 @@ from .serializers import (
     PasswordChangeSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
+    TechnicianAccountCreateSerializer,
+    TechnicianAccountSerializer,
     TechnicianProfileSerializer,
 )
 from .services import (
+    TechnicianAccountRuleError,
     clear_login_failures,
+    create_technician_account,
+    deactivate_technician_account,
     login_failure_key,
     login_is_locked,
     record_login_failure,
@@ -161,3 +166,37 @@ class PasswordResetConfirm(APIView):
         user.set_password(serializer.validated_data['new_password'])
         user.save(update_fields=('password',))
         return Response({'detail': 'Password reset successfully.'})
+
+
+@method_decorator(never_cache, name='dispatch')
+@method_decorator(csrf_protect, name='dispatch')
+class TechnicianAccounts(APIView):
+    permission_classes = (IsAuthenticated, IsTechnician)
+
+    def get(self, request):
+        accounts = User.objects.filter(role=User.Role.TECHNICIAN).order_by('first_name', 'last_name', 'username')
+        return Response(TechnicianAccountSerializer(accounts, many=True).data)
+
+    def post(self, request):
+        serializer = TechnicianAccountCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            payload = dict(serializer.validated_data)
+            payload.pop('confirm_password')
+            account = create_technician_account(**payload)
+        except TechnicianAccountRuleError as exc:
+            return Response(exc.errors, status=exc.status)
+        return Response(TechnicianAccountSerializer(account).data, status=201)
+
+
+@method_decorator(never_cache, name='dispatch')
+@method_decorator(csrf_protect, name='dispatch')
+class DeactivateTechnicianAccount(APIView):
+    permission_classes = (IsAuthenticated, IsTechnician)
+
+    def post(self, request, user_id):
+        try:
+            account = deactivate_technician_account(user_id=user_id, actor_id=request.user.pk)
+        except TechnicianAccountRuleError as exc:
+            return Response(exc.errors, status=exc.status)
+        return Response(TechnicianAccountSerializer(account).data)

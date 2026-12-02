@@ -36,14 +36,14 @@ The sidebar has a **Workspace** group and, for Technicians, a **Technician manag
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
 | Import & Export | `/import-export` | Technician, Administrator | `assets/export/` and `loans/export/`; import is pending |
 | Settings | `/settings` | Technician | Technician self-profile, password change, and account/security help through `auth/` |
-| Technician Accounts | `/users` | Technician | `users/` (account-management implementation is tracked separately) |
+| Technician Accounts | `/users` | Technician | `users/` (list, create, deactivate) |
 | Forgot password | `/forgot-password` | Everyone | `auth/password/reset/` |
 | Reset password | `/reset-password` | Anyone with a valid email link | `auth/password/reset/confirm/` |
 
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
 - Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
-- **In-progress pages:** Technician Accounts displays "This page is still in progress" until the separately assigned technician-management stories are integrated. Settings and account API authorization are enforced by Django as well as route guards.
+- **Technician Accounts:** the page is available only to active Technicians. It lists Technician accounts (including inactive accounts), supports search and status filtering, creates Technician accounts, and deactivates other accounts through a confirmation dialog; the signed-in account cannot deactivate itself. Faculty and Administrator permissions on all other pages remain unchanged. The prototype's mixed-role Users & Access table and UNB ID field are not used: account management is Technician-only, and the current user schema has no UNB ID field. The account form requires first name, username, email, and an EMS password with confirmation; last name is optional.
 - **Sidebar:** the desktop sidebar follows the prototype at 248px, with the brand mark, Workspace links, Technician management group, and signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
 
 ## 3. Design tokens

@@ -312,3 +312,117 @@ def test_password_reset_email_is_generic_and_link_is_one_time(account, settings,
         'confirm_password': 'Yet-another-strong-password-50',
     }, format='json')
     assert replay.status_code == 400
+
+
+@pytest.mark.django_db
+def test_technician_accounts_list_and_create_are_technician_only(account):
+    client = APIClient()
+    faculty = User.objects.create_user(username='faculty-user', role=User.Role.FACULTY)
+    administrator = User.objects.create_user(username='administrator-user', role=User.Role.ADMINISTRATOR)
+
+    client.force_authenticate(faculty)
+    assert client.get('/api/technicians/').status_code == 403
+    assert client.post('/api/technicians/', {}, format='json').status_code == 403
+
+    client.force_authenticate(administrator)
+    assert client.get('/api/technicians/').status_code == 403
+    assert client.post('/api/technicians/', {}, format='json').status_code == 403
+
+    client.force_authenticate(account)
+    listed = client.get('/api/technicians/')
+    assert listed.status_code == 200
+    assert [item['username'] for item in listed.data] == ['shoptech']
+
+    response = client.post('/api/technicians/', {
+        'username': 'new-tech',
+        'first_name': 'New',
+        'last_name': 'Technician',
+        'email': 'new-tech@example.test',
+        'password': 'A-strong-test-password-726!',
+        'confirm_password': 'A-strong-test-password-726!',
+    }, format='json')
+    assert response.status_code == 201
+    created = User.objects.get(username='new-tech')
+    assert created.role == User.Role.TECHNICIAN
+    assert created.is_active
+    assert not created.is_staff
+    assert not created.is_superuser
+    assert created.check_password('A-strong-test-password-726!')
+    assert response.data['is_active'] is True
+
+
+@pytest.mark.django_db
+def test_technician_account_creation_validates_required_fields_password_and_duplicate_username(account):
+    client = APIClient()
+    client.force_authenticate(account)
+    base = {
+        'username': 'new-tech', 'first_name': 'New', 'email': 'new@example.test',
+        'password': 'A-strong-test-password-726!',
+        'confirm_password': 'A-strong-test-password-726!',
+    }
+    missing = client.post('/api/technicians/', {**base, 'first_name': ''}, format='json')
+    assert missing.status_code == 400
+    assert 'first_name' in missing.data
+    mismatch = client.post('/api/technicians/', {**base, 'confirm_password': 'different'}, format='json')
+    assert mismatch.status_code == 400
+    assert 'confirm_password' in mismatch.data
+    duplicate = client.post('/api/technicians/', {**base, 'username': 'SHOPTECH'}, format='json')
+    assert duplicate.status_code == 400
+    assert 'username' in duplicate.data
+
+
+@pytest.mark.django_db
+def test_deactivating_technician_preserves_account_and_prevents_last_active_deactivation(account):
+    client = APIClient()
+    client.force_authenticate(account)
+    last_active = client.post(f'/api/technicians/{account.pk}/deactivate/')
+    assert last_active.status_code == 400
+    assert 'last active technician' in last_active.data['detail'][0].lower()
+    account.refresh_from_db()
+    assert account.is_active
+
+    second = User.objects.create_user(
+        username='second-tech', password='synthetic-password', role=User.Role.TECHNICIAN,
+    )
+    self_deactivation = client.post(f'/api/technicians/{account.pk}/deactivate/')
+    assert self_deactivation.status_code == 400
+    assert 'own technician account' in self_deactivation.data['detail'][0].lower()
+    response = client.post(f'/api/technicians/{second.pk}/deactivate/')
+    assert response.status_code == 200
+    second.refresh_from_db()
+    assert not second.is_active
+    assert User.objects.filter(pk=second.pk).exists()
+    assert response.data['is_active'] is False
+    assert client.post('/api/auth/login/', {
+        'username': 'second-tech', 'password': 'synthetic-password',
+    }, format='json').status_code == 400
+
+
+@pytest.mark.django_db
+def test_technician_deactivation_rejects_non_technician_target(account):
+    faculty = User.objects.create_user(username='faculty-target', role=User.Role.FACULTY)
+    client = APIClient()
+    client.force_authenticate(account)
+    response = client.post(f'/api/technicians/{faculty.pk}/deactivate/')
+    assert response.status_code == 404
+    faculty.refresh_from_db()
+    assert faculty.is_active
+
+
+@pytest.mark.django_db
+def test_initial_technician_command_creates_one_time_account(monkeypatch):
+    from django.core.management import call_command
+
+    answers = iter(['initial-tech', 'Initial', 'Technician', 'initial@example.test'])
+    monkeypatch.setattr('builtins.input', lambda _prompt='': next(answers))
+    passwords = iter(['A-strong-test-password-726!', 'A-strong-test-password-726!'])
+    monkeypatch.setattr('users.management.commands.create_initial_technician.getpass', lambda _prompt='': next(passwords))
+
+    call_command('create_initial_technician')
+    initial = User.objects.get(username='initial-tech')
+    assert initial.role == User.Role.TECHNICIAN
+    assert initial.is_active
+    assert initial.check_password('A-strong-test-password-726!')
+
+    with pytest.raises(Exception, match='one-time only'):
+        call_command('create_initial_technician')

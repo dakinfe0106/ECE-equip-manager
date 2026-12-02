@@ -3,6 +3,8 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('technicians/', views.TechnicianAccounts.as_view(), name='technician-accounts'),
+    path('technicians/<int:user_id>/deactivate/', views.DeactivateTechnicianAccount.as_view(), name='technician-account-deactivate'),
     path('auth/csrf/', views.CsrfToken.as_view(), name='auth-csrf'),
     path('auth/login/', views.Login.as_view(), name='auth-login'),
     path('auth/logout/', views.Logout.as_view(), name='auth-logout'),
