@@ -1,18 +1,30 @@
 // @vitest-environment jsdom
 
 import { useState, useRef, type FormEvent } from 'react'
+import type { CertificationOption } from '../../assets/api'
 import type { BorrowerCreateInput } from '../api'
 import { BorrowerRequestError } from '../api'
 import useModalAccessibility from '../hooks/useModalAccessibility'
+import CertificationPicker from './CertificationPicker'
 
 interface AddBorrowerModalProps {
   onClose: () => void
   onSave: (data: BorrowerCreateInput) => Promise<void>
+  certificationOptions?: CertificationOption[]
+  certificationOptionsError?: string
+  onRetryCertificationOptions?: () => void
 }
 
-export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalProps) {
+export default function AddBorrowerModal({
+  onClose,
+  onSave,
+  certificationOptions,
+  certificationOptionsError,
+  onRetryCertificationOptions,
+}: AddBorrowerModalProps) {
   const [unbId, setUnbId] = useState('')
   const [borrowerName, setBorrowerName] = useState('')
+  const [certificationIds, setCertificationIds] = useState<number[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
@@ -40,6 +52,7 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
       await onSave({
         unb_id: unbId.trim(),
         display_name: borrowerName.trim(),
+        ...(certificationIds.length > 0 ? { certification_ids: certificationIds } : {}),
       })
       onClose()
     } catch (err: unknown) {
@@ -63,7 +76,7 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -136,6 +149,32 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
                   placeholder="Enter the borrower's full name"
                   className="w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:shadow-[0_0_0_3px_var(--color-primary-soft)] placeholder:text-subtle"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <dt id="add-borrower-certifications-label" className="mb-[6px] text-[10px] font-[650] text-body">
+                  Certifications
+                </dt>
+                <dd className="m-0">
+                  <CertificationPicker
+                    labelId="add-borrower-certifications-label"
+                    options={certificationOptions}
+                    error={certificationOptionsError}
+                    selectedIds={certificationIds}
+                    onToggle={(id) => setCertificationIds((current) => (
+                      current.includes(id)
+                        ? current.filter((value) => value !== id)
+                        : [...current, id]
+                    ))}
+                    onRetry={onRetryCertificationOptions}
+                    disabled={submitting}
+                    fallback={(
+                      <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
+                        Certifications are not available right now. You can assign them from the borrower details after saving.
+                      </p>
+                    )}
+                  />
+                </dd>
               </div>
 
             </div>

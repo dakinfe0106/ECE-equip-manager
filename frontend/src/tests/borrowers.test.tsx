@@ -527,7 +527,6 @@ describe('Borrower filters', () => {
     await user.click(screen.getByRole('button', { name: /Add Borrower/ }))
     const addDialog = screen.getByRole('dialog', { name: 'Add Borrower' })
     expect(within(addDialog).queryByText('Eligible (Automatic)')).toBeNull()
-    expect(within(addDialog).queryByText('Certifications')).toBeNull()
     await user.type(screen.getByLabelText('UNB ID *'), '0000050')
     await user.type(screen.getByLabelText('Borrower Name *'), 'New Multi Part Borrower')
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -914,6 +913,7 @@ describe('BorrowersPage details integration', () => {
         damage_warning_level: 'final_warning',
         damage_eligible: true,
         is_manual_enrollment: false,
+        certifications: [],
       })
     })
     expect(within(screen.getByRole('dialog', { name: 'Riley' })).getByText('Unavailable')).toBeTruthy()

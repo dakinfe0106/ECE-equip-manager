@@ -192,6 +192,38 @@ def test_create_maintenance_validates_input(
     assert asset_record.status == Asset.Status.AVAILABLE
 
 
+def test_create_maintenance_rejects_future_start_date(
+    authenticated_client, asset_record, technician
+):
+    tomorrow = timezone.localdate() + timedelta(days=1)
+
+    response = create_record(
+        authenticated_client,
+        asset_record,
+        technician,
+        start_date=tomorrow.isoformat(),
+    )
+
+    assert response.status_code == 400
+    assert response.data["start_date"] == ["Start date cannot be in the future."]
+    assert MaintenanceRecord.objects.count() == 0
+    asset_record.refresh_from_db()
+    assert asset_record.status == Asset.Status.AVAILABLE
+
+
+def test_create_maintenance_allows_today_as_start_date(
+    authenticated_client, asset_record, technician
+):
+    response = create_record(
+        authenticated_client,
+        asset_record,
+        technician,
+        start_date=timezone.localdate().isoformat(),
+    )
+
+    assert response.status_code == 201
+
+
 def test_create_maintenance_requires_active_technician(
     authenticated_client, asset_record
 ):

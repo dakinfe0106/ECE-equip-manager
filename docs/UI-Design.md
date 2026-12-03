@@ -29,12 +29,12 @@ The sidebar has a **Workspace** group and, for Technicians, a **Technician manag
 | --- | --- | --- | --- |
 | (Sign-in screen) | `/login` | Everyone | `auth/` (implemented, [Backend.md §6](Backend.md#6-authentication-endpoints)) |
 | Dashboard | `/` | Everyone | Implemented inventory summary at `/api/dashboard/`. |
-| Assets | `/assets` | Everyone; Faculty read-only | `assets/`, `categories/`, `equipment-types/` |
+| Assets | `/assets` | Everyone; Faculty read-only | `assets/`, `categories/`, `equipment-types/`, `certifications/` |
 | Lending | `/loans` | Technician, Administrator | Loan history, checkout, return, and extension workflows are integrated. Supports general search and filters; borrower-specific history can be opened from Borrower Details and cleared to return to the full Lending list. |
-| Borrowers | `/borrowers` | Technician, Administrator | Active borrower list with search, backend-applied eligibility/standing/open-loan filters, manual registration, editable Borrower Name, and reviewed damage incident history/management. The compact table shows UNB ID, borrower name, eligibility status, standing, and count of open loans; long names truncate visually while remaining available in full. Effective names use a saved display name, then existing first/last names, then imported username. Eligibility is provisional: Eligible means current annual authorization, no overdue open loans, and fewer than three unresolved reviewed damage incidents; Ineligible means a known restriction; Unavailable means a required input is unknown. The UI states: “Eligibility is provisional. Certifications are not yet verified.” View Borrowing Records opens Lending with an exact borrower-specific UNB ID filter, independent from general search. |
+| Borrowers | `/borrowers` | Technician, Administrator | Active borrower list with search, backend-applied eligibility/standing/open-loan filters, manual registration, editable Borrower Name, and reviewed damage incident history/management. The compact table shows UNB ID, borrower name, eligibility status, standing, and count of open loans; long names truncate visually while remaining available in full. Effective names use a saved display name, then existing first/last names, then imported username. Eligibility is provisional: Eligible means current annual authorization, no overdue open loans, and fewer than three unresolved reviewed damage incidents; Ineligible means a known restriction; Unavailable means a required input is unknown. The UI states: “Eligibility is provisional. Certifications are not yet verified.” View Borrowing Records opens Lending with an exact borrower-specific UNB ID filter, independent from general search. Certifications can be assigned in Borrower Details and the Add Borrower form; checkout verification remains pending. |
 | Maintenance | `/maintenance` | Technician, Administrator | `maintenance-records/`; create, view, and completion workflows are integrated. |
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
-| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Inventory and lending exports are available via `assets/export/` and `loans/export/`. Equipment spreadsheet import remains pending. |
+| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Equipment spreadsheet import (`.xlsx`) via `assets/import/validate/` and `assets/import/`. Inventory and lending exports are available via `assets/export/` and `loans/export/`. |
 | Settings | `/settings` | Technician | Technician self-profile, password change, and account/security help through `auth/` |
 | Technician Accounts | `/users` | Technician | `users/` (account-management implementation is tracked separately) |
 | Forgot password | `/forgot-password` | Everyone | `auth/password/reset/` |
@@ -44,6 +44,7 @@ The sidebar has a **Workspace** group and, for Technicians, a **Technician manag
 - Borrower search matches name, imported username, or UNB ID. The compact toolbar keeps search and Filters together on desktop. Filters opens a right-aligned popover with Eligibility Status, Standing, and Active Loans; its options remain drafts until Apply Filters is clicked. Applying filters submits them with the current search and returns to page one. Reset clears and applies all filters while retaining the search text and applied search. Closing without applying (close button, outside click, or Escape) discards draft filter changes. The button displays the number of applied filters. The popover remains within the viewport on small screens and is not clipped by the results panel; focus moves into it when opened and returns to the Filters button when dismissed with Escape or its close/apply controls. The backend filters before pagination. Borrower eligibility is explicitly provisional under currently implemented annual-authorization, overdue-loan, and reviewed-damage rules; it does not verify or imply equipment certifications. The prototype's sample eligibility/certification values are synthetic; the implemented borrower details use backend status values and do not display unprovided certification or loan details.
 - Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
+- **Certification requirements:** The Add Asset form displays the catalog and lets Technicians and Administrators add certification names and assign requirements to the selected or newly created equipment type. Borrower certifications are assigned in the borrower details modal and the Add Borrower form; checkout verification remains pending.
 In-progress pages: Technician Accounts displays “This page is still in progress” until its separately tracked implementation is integrated. Settings, profile, and password operations are enforced by Django as well as frontend route guards.
 Sidebar: The desktop sidebar follows the prototype at 248px, with Workspace links, a Technician management group for Technicians, and the signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
 
@@ -217,8 +218,8 @@ empty, and retryable error states replace mock data.
 ### Import & Export page
 
 The page has Import Records and Export Records tabs; `?tab=export` opens Export Records.
-Import Records supports annual borrower authorization-list uploads and retains the
-equipment spreadsheet-import placeholder. Annual list uploads accept comma-separated
+Import Records shows the annual borrower authorization-list upload and the equipment
+spreadsheet import side by side. Annual list uploads accept comma-separated
 `.txt` or `.csv` files with the exact `ID,Username,Year` header and a four-digit Year
 from 1000 through 9999; invalid uploads report file/row errors and do not replace the
 current authorization list or display success results. The upload uses the **Import
@@ -230,6 +231,13 @@ lists, with effective display names, UNB IDs, enrollment classification, and emp
 states. When deauthorized borrowers have open loans, a compact warning shows those
 borrowers, open-loan counts (including overdue loans, excluding returned loans), and
 exact borrower-filtered Lending links; the warning is hidden when there are none.
+The equipment spreadsheet import follows Upload, Validate, Import. **Validate** shows a
+preview (To add, Already in inventory, Rejected, added per type, new categories and
+types, ON LOAN rows, rejected rows) and saves nothing. When the preview has IN REPAIR
+rows, an **Assign repairs to** select is required (defaults to the signed-in
+Technician); with no active Technicians, a message replaces it. **Confirm Import** is
+enabled only after a preview that adds rows, and a line beside the buttons says what is
+still needed. Choosing another file requires validating again. **Cancel** clears the file and summary.
 Export Records shows
 an Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,

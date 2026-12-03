@@ -128,7 +128,7 @@ describe('ImportRecordsPanel annual borrower upload', () => {
     )
   })
 
-  it('keeps the equipment spreadsheet import placeholder beside the annual upload', () => {
+  it('shows the equipment spreadsheet import beside the annual upload', () => {
     render(
       <MemoryRouter>
         <ImportRecordsPanel />
@@ -136,9 +136,7 @@ describe('ImportRecordsPanel annual borrower upload', () => {
     )
 
     expect(
-      screen.getByRole('heading', {
-        name: 'Equipment spreadsheet import is not available yet',
-      }),
+      screen.getByRole('heading', { name: 'Equipment spreadsheet import' }),
     ).toBeTruthy()
     expect(screen.getByLabelText('Annual borrower list file')).toBeTruthy()
   })

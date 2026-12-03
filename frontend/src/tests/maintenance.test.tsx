@@ -150,6 +150,21 @@ describe('Maintenance page', () => {
     expect(html).toContain('Save Maintenance')
   })
 
+  it('limits the start date to today', () => {
+    render(
+      <MaintenanceRecordDialog
+        mode="create"
+        onClose={() => {}}
+        onCreated={() => {}}
+      />,
+    )
+
+    const today = new Date().toLocaleDateString('en-CA')
+    const startDate = screen.getByLabelText(/Start Date/) as HTMLInputElement
+    expect(startDate.max).toBe(today)
+    expect(startDate.value).toBe(today)
+  })
+
   it('shows loading history for an asset', () => {
     const html = renderToString(<MaintenanceHistory assetId={12} />)
 
