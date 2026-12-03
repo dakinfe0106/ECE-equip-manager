@@ -1,7 +1,7 @@
 
 from django.contrib import admin
 
-from .models import Asset, Category, EquipmentType
+from .models import Asset, Category, Certification, EquipmentType
 
 
 @admin.register(Category)
@@ -15,6 +15,12 @@ class EquipmentTypeAdmin(admin.ModelAdmin):
     list_display = ("name", "category", "is_deleted")
     search_fields = ("name", "category__name")
     list_filter = ("category", "is_deleted")
+
+
+@admin.register(Certification)
+class CertificationAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
 
 
 @admin.register(Asset)

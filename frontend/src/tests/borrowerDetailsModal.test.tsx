@@ -14,6 +14,10 @@ const borrower: BorrowerDetailsViewModel = {
   eligibility_status: 'unavailable',
   standing: 'overdue',
   active_loans_count: 1,
+  certifications: [
+    { certification_id: 1, name: 'Lab Safety' },
+    { certification_id: 2, name: 'Electrical' },
+  ],
   negligent_damage_flag: true,
 }
 

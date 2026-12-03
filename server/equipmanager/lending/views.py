@@ -368,18 +368,22 @@ class LoanReturn(APIView):
 
 class BorrowerDetail(generics.RetrieveUpdateAPIView):
     permission_classes = (BorrowerListPermissions,)
-    queryset = Borrower.objects.filter(is_deleted=False).annotate(
-        active_loans_count=Count(
-            "loan",
-            filter=Q(loan__actual_return_date__isnull=True),
-            distinct=True,
-        ),
-        unresolved_damage_flag_count=Count(
-            "damage_flags",
-            filter=Q(
-                damage_flags__status=DamageFlag.Status.UNRESOLVED,
-                damage_flags__reviewed_at__isnull=False,
+    queryset = (
+        Borrower.objects.filter(is_deleted=False)
+        .prefetch_related("certifications")
+        .annotate(
+            active_loans_count=Count(
+                "loan",
+                filter=Q(loan__actual_return_date__isnull=True),
+                distinct=True,
             ),
+            unresolved_damage_flag_count=Count(
+                "damage_flags",
+                filter=Q(
+                    damage_flags__status=DamageFlag.Status.UNRESOLVED,
+                    damage_flags__reviewed_at__isnull=False,
+                ),
+            )
         )
     )
 

@@ -59,6 +59,7 @@ const server = setupServer(
   http.get(`${apiBaseUrl}/equipment-types/`, () =>
     HttpResponse.json([{ ...drills, category_id: 1 }]),
   ),
+  http.get(`${apiBaseUrl}/certifications/`, () => HttpResponse.json([])),
 )
 
 function renderAssetsPage() {

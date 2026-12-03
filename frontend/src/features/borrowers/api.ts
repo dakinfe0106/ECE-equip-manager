@@ -1,5 +1,6 @@
 import { apiBaseUrl } from '../../api'
 import { sessionFetch } from '../auth/sessionFetch'
+import type { CertificationOption } from '../assets/api'
 import type {
   BorrowerEligibilityStatus,
   BorrowerListStanding,
@@ -31,15 +32,18 @@ export interface BorrowerDetailsRecord extends BorrowerIdentityRecord {
   damage_warning_level: DamageWarningLevel
   damage_eligible: boolean
   is_manual_enrollment: boolean
+  certifications: CertificationOption[]
 }
 
 export interface BorrowerCreateInput {
   unb_id: string
   display_name: string
+  certification_ids?: number[]
 }
 
 export interface BorrowerUpdateInput {
   display_name: string
+  certification_ids?: number[]
 }
 
 export function getBorrowerDisplayName(

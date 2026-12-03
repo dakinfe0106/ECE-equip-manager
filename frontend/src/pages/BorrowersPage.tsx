@@ -6,7 +6,7 @@ import BorrowerPagination from '../features/borrowers/components/BorrowerPaginat
 import BorrowerSearchToolbar from '../features/borrowers/components/BorrowerSearchToolbar'
 import BorrowerTable from '../features/borrowers/components/BorrowerTable'
 import AddBorrowerModal from '../features/borrowers/components/AddBorrowerModal'
-import { fetchAllAssets } from '../features/assets/api'
+import { fetchAllAssets, fetchCertifications, type CertificationOption } from '../features/assets/api'
 import {
   createBorrower,
   describeBorrowerDetailsError,
@@ -16,6 +16,7 @@ import {
   type BorrowerCreateInput,
   type BorrowerDetailsRecord,
   type BorrowerRecord,
+  type BorrowerUpdateInput,
 } from '../features/borrowers/api'
 import {
   createDamageFlag,
@@ -68,6 +69,12 @@ export default function BorrowersPage() {
     totalCount,
     refresh: refreshBorrowers,
   } = useBorrowers(currentPage, appliedSearch, appliedFilters)
+
+  const [certificationsResult, setCertificationsResult] = useState<{
+    options?: CertificationOption[]
+    error: string
+  }>()
+  const [certificationsRetry, setCertificationsRetry] = useState(0)
 
   useEffect(() => {
     if (!selectedBorrower) return
@@ -144,6 +151,28 @@ export default function BorrowersPage() {
     }
   }, [selectedBorrower, equipmentRetry])
 
+  useEffect(() => {
+    if (!selectedBorrower && !isAddModalOpen) return undefined
+
+    let active = true
+    fetchCertifications().then(
+      (options) => {
+        if (active) setCertificationsResult({ options, error: '' })
+      },
+      (error: unknown) => {
+        if (active) {
+          setCertificationsResult({
+            error: error instanceof Error ? error.message : 'Could not load certifications.',
+          })
+        }
+      },
+    )
+
+    return () => {
+      active = false
+    }
+  }, [selectedBorrower, isAddModalOpen, certificationsRetry])
+
   const currentEquipmentResult = selectedBorrower
     && equipmentResult?.borrowerId === selectedBorrower.borrower_id
     ? equipmentResult
@@ -198,6 +227,7 @@ export default function BorrowersPage() {
       damage_warning_level: currentDetailsRecord?.damage_warning_level,
       damage_eligible: currentDetailsRecord?.damage_eligible,
       is_manual_enrollment: currentDetailsRecord?.is_manual_enrollment,
+      certifications: currentDetailsRecord?.certifications,
     }
     : null
 
@@ -207,7 +237,7 @@ export default function BorrowersPage() {
     refreshBorrowers()
   }
 
-  const handleSaveBorrower = async (updatedData: { display_name: string }) => {
+  const handleSaveBorrower = async (updatedData: BorrowerUpdateInput) => {
     if (!selectedBorrower) return
     const updatedRecord = await updateBorrower(selectedBorrower.borrower_id, updatedData)
     setBorrowerDetailsRecord(updatedRecord)
@@ -320,6 +350,9 @@ export default function BorrowersPage() {
         <AddBorrowerModal
           onClose={() => setIsAddModalOpen(false)}
           onSave={handleCreateBorrower}
+          certificationOptions={certificationsResult?.options}
+          certificationOptionsError={certificationsResult?.error}
+          onRetryCertificationOptions={() => setCertificationsRetry((retry) => retry + 1)}
         />
       )}
 
@@ -356,6 +389,9 @@ export default function BorrowersPage() {
           }}
           equipmentOptions={equipmentOptions}
           equipmentOptionsError={equipmentOptionsError}
+          certificationOptions={certificationsResult?.options}
+          certificationOptionsError={certificationsResult?.error}
+          onRetryCertificationOptions={() => setCertificationsRetry((retry) => retry + 1)}
           onRetryEquipmentOptions={() => setEquipmentRetry((retry) => retry + 1)}
           onClose={() => setSelectedBorrower(null)}
           onSave={handleSaveBorrower}
