@@ -1,37 +1,43 @@
 export type BorrowerStanding = 'Good' | 'Overdue' | 'Damage flag'
+export type BorrowerListStanding =
+  | 'good_standing'
+  | 'first_warning'
+  | 'final_warning'
+  | 'restricted'
+  | 'overdue'
+  | 'not_available'
+export type BorrowerEligibilityStatus = 'eligible' | 'ineligible' | 'unavailable'
+export type BorrowerActiveLoansFilter = '' | 'has_loans' | 'no_loans'
+
+export interface BorrowerFilters {
+  eligibility_status: BorrowerEligibilityStatus | ''
+  standing: BorrowerListStanding | ''
+  active_loans: BorrowerActiveLoansFilter
+}
+
+export const EMPTY_BORROWER_FILTERS: BorrowerFilters = {
+  eligibility_status: '',
+  standing: '',
+  active_loans: '',
+}
 export type DamageWarningLevel = 'no_warning' | 'first_warning' | 'final_warning' | 'ineligible'
 
 export interface BorrowerIdentity {
   borrower_id: number
   borrower_name: string
-  standing?: BorrowerStanding
+  standing?: BorrowerStanding | BorrowerListStanding
   unresolved_damage_flag_count?: number
   damage_warning_level?: DamageWarningLevel
   damage_eligible?: boolean
-}
-
-export interface BorrowerLoanSummary {
-  loan_id: number
-  equipment_name: string
-  asset_identifier?: string
-  checkout_date?: string
-  expected_return_date?: string
-}
-
-export interface BorrowerOverdueEquipment {
-  equipment_name: string
-  asset_identifier?: string
-  expected_return_date?: string
 }
 
 export interface BorrowerDetailsViewModel {
   borrower_id: number
   borrower_name: string
   unb_id: string
-  standing?: BorrowerStanding
-  certifications?: string[]
-  active_loans?: BorrowerLoanSummary[]
-  overdue_equipment?: BorrowerOverdueEquipment[]
+  eligibility_status?: BorrowerEligibilityStatus
+  standing?: BorrowerListStanding
+  active_loans_count?: number
   negligent_damage_flag?: boolean
   unresolved_damage_flag_count?: number
   damage_warning_level?: DamageWarningLevel
@@ -59,6 +65,7 @@ export interface DamageFlag {
   created_at: string
   resolved_at?: string | null
   resolved_by?: string | null
+  resolved_by_display_name?: string | null
   reviewed?: boolean
   reviewed_by?: string
   reviewed_at?: string

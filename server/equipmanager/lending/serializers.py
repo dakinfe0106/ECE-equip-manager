@@ -2,8 +2,18 @@ from rest_framework import serializers
 
 from inventory.models import Asset
 
-from .models import Borrower, DamageFlag, Loan
-from .services import damage_warning_level_for_count
+from .models import (
+    AnnualBorrowerRosterEntry,
+    Borrower,
+    DamageFlag,
+    Loan,
+    borrower_display_name,
+)
+from .services import (
+    borrower_restriction_status,
+    borrower_restriction_summary,
+    damage_warning_level_for_count,
+)
 
 
 class AnalyticsQuerySerializer(serializers.Serializer):
@@ -14,11 +24,83 @@ class AnalyticsQuerySerializer(serializers.Serializer):
     export = serializers.ChoiceField(required=False, choices=("xlsx",))
 
 
+def latest_imported_username(borrower):
+    if hasattr(borrower, "imported_username"):
+        return borrower.imported_username or ""
+    return (
+        AnnualBorrowerRosterEntry.objects.filter(borrower=borrower)
+        .order_by("-annual_roster__year")
+        .values_list("username", flat=True)
+        .first()
+        or ""
+    )
+
+
+def borrower_restriction_summary_for_serialization(borrower):
+    summary = getattr(borrower, "_restriction_summary", None)
+    if summary is None:
+        if (
+            hasattr(borrower, "unresolved_damage_flag_count")
+            and hasattr(borrower, "has_overdue_loan")
+            and hasattr(borrower, "is_annual_authorized")
+        ):
+            summary = borrower_restriction_status(
+                unresolved_damage_flag_count=borrower.unresolved_damage_flag_count,
+                has_overdue_loan=borrower.has_overdue_loan,
+                is_annual_authorized=borrower.is_annual_authorized,
+            )
+        else:
+            summary = borrower_restriction_summary(borrower=borrower)
+        borrower._restriction_summary = summary
+    return summary
+
+
 class BorrowerListSerializer(serializers.ModelSerializer):
+    active_loans_count = serializers.SerializerMethodField()
+    display_name = serializers.SerializerMethodField()
+    username = serializers.SerializerMethodField()
+    eligibility_status = serializers.SerializerMethodField()
+    standing = serializers.SerializerMethodField()
+
     class Meta:
         model = Borrower
-        fields = ("borrower_id", "unb_id", "first_name", "last_name")
+        fields = (
+            "borrower_id",
+            "unb_id",
+            "display_name",
+            "first_name",
+            "last_name",
+            "username",
+            "active_loans_count",
+            "eligibility_status",
+            "standing",
+        )
         read_only_fields = fields
+
+    def get_username(self, borrower):
+        return latest_imported_username(borrower)
+
+    def get_display_name(self, borrower):
+        return borrower_display_name(
+            borrower,
+            imported_username=latest_imported_username(borrower),
+        )
+
+    def get_active_loans_count(self, borrower):
+        if hasattr(borrower, "active_loans_count"):
+            return borrower.active_loans_count
+        return Loan.objects.filter(
+            borrower=borrower,
+            actual_return_date__isnull=True,
+        ).count()
+
+    def get_eligibility_status(self, borrower):
+        return borrower_restriction_summary_for_serialization(borrower)[
+            "eligibility_status"
+        ]
+
+    def get_standing(self, borrower):
+        return borrower_restriction_summary_for_serialization(borrower)["standing"]
 
 
 class BorrowerCreateSerializer(serializers.ModelSerializer):
@@ -32,10 +114,11 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
     )
     first_name = serializers.CharField(
         max_length=255,
+        required=False,
+        allow_blank=True,
         trim_whitespace=True,
         error_messages={
             "blank": "Enter a first name.",
-            "required": "Enter a first name.",
         },
     )
     last_name = serializers.CharField(
@@ -45,12 +128,19 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
         default="",
         trim_whitespace=True,
     )
+    display_name = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
 
     class Meta:
         model = Borrower
         fields = (
             "borrower_id",
             "unb_id",
+            "display_name",
             "first_name",
             "last_name",
             "is_manual_enrollment",
@@ -69,12 +159,40 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
 
     def validate_first_name(self, value):
         trimmed = value.strip()
-        if not trimmed:
-            raise serializers.ValidationError("Enter a first name.")
         return trimmed
 
     def validate_last_name(self, value):
         return value.strip() if value else ""
+
+    def validate_display_name(self, value):
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError("Enter a borrower name.")
+        return trimmed
+
+    def validate(self, attrs):
+        display_name = attrs.get("display_name", "")
+        first_name = attrs.get("first_name", "")
+        last_name = attrs.get("last_name", "")
+
+        if display_name:
+            if first_name or last_name:
+                raise serializers.ValidationError(
+                    {"display_name": "Provide either display_name or legacy name fields, not both."}
+                )
+            attrs["first_name"] = display_name
+            attrs["last_name"] = ""
+        else:
+            first_name = first_name.strip()
+            last_name = last_name.strip()
+            if not first_name:
+                raise serializers.ValidationError(
+                    {"first_name": "Enter a borrower name."}
+                )
+            attrs["display_name"] = " ".join(
+                name for name in (first_name, last_name) if name
+            )
+        return attrs
 
     def create(self, validated_data):
         validated_data["is_manual_enrollment"] = True
@@ -82,23 +200,47 @@ class BorrowerCreateSerializer(serializers.ModelSerializer):
 
 
 class BorrowerUpdateSerializer(serializers.ModelSerializer):
-    first_name = serializers.CharField(max_length=255, trim_whitespace=True)
+    display_name = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
+    first_name = serializers.CharField(
+        max_length=255,
+        required=False,
+        trim_whitespace=True,
+    )
     last_name = serializers.CharField(
         max_length=255, required=False, allow_blank=True, trim_whitespace=True
     )
 
     class Meta:
         model = Borrower
-        fields = ("first_name", "last_name")
+        fields = ("display_name", "first_name", "last_name")
 
-    def validate_first_name(self, value):
-        if not value.strip():
-            raise serializers.ValidationError("Enter a first name.")
-        return value.strip()
+    def validate_display_name(self, value):
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError("Enter a borrower name.")
+        return trimmed
 
     def validate_last_name(self, value):
         return value.strip() if value else ""
 
+    def validate(self, attrs):
+        legacy_name_fields = "first_name" in attrs or "last_name" in attrs
+        if "display_name" in attrs and legacy_name_fields:
+            raise serializers.ValidationError(
+                {"display_name": "Provide either display_name or legacy name fields, not both."}
+            )
+        if legacy_name_fields:
+            first_name = attrs.get("first_name", self.instance.first_name)
+            last_name = attrs.get("last_name", self.instance.last_name)
+            attrs["display_name"] = " ".join(
+                name for name in (first_name.strip(), last_name.strip()) if name
+            )
+        return attrs
 
 class LoanCheckoutSerializer(serializers.Serializer):
     asset_id = serializers.IntegerField(min_value=1)
@@ -148,6 +290,12 @@ class LoanReturnSerializer(serializers.Serializer):
 
 
 class LoanQuerySerializer(serializers.Serializer):
+    borrower_unb_id = serializers.CharField(
+        required=False,
+        allow_blank=False,
+        max_length=100,
+        trim_whitespace=True,
+    )
     status = serializers.ChoiceField(
         choices=("on_loan", "overdue", "returned"), required=False
     )
@@ -207,7 +355,10 @@ class LoanListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_borrower_name(self, obj):
-        return f"{obj.borrower.first_name} {obj.borrower.last_name}".strip()
+        return borrower_display_name(
+            obj.borrower,
+            imported_username=getattr(obj, "borrower_imported_username", None),
+        )
 
     def get_status(self, obj):
         if obj.actual_return_date is not None:
@@ -218,6 +369,11 @@ class LoanListSerializer(serializers.ModelSerializer):
 
 
 class BorrowerDetailSerializer(serializers.ModelSerializer):
+    display_name = serializers.SerializerMethodField()
+    username = serializers.SerializerMethodField()
+    active_loans_count = serializers.SerializerMethodField()
+    eligibility_status = serializers.SerializerMethodField()
+    standing = serializers.SerializerMethodField()
     unresolved_damage_flag_count = serializers.IntegerField(read_only=True)
     damage_warning_level = serializers.SerializerMethodField()
     damage_eligible = serializers.SerializerMethodField()
@@ -227,8 +383,13 @@ class BorrowerDetailSerializer(serializers.ModelSerializer):
         fields = (
             "borrower_id",
             "unb_id",
+            "display_name",
             "first_name",
             "last_name",
+            "username",
+            "active_loans_count",
+            "eligibility_status",
+            "standing",
             "negligent_damage_flag",
             "unresolved_damage_flag_count",
             "damage_warning_level",
@@ -240,8 +401,33 @@ class BorrowerDetailSerializer(serializers.ModelSerializer):
     def get_damage_warning_level(self, borrower):
         return damage_warning_level_for_count(borrower.unresolved_damage_flag_count)
 
+    def get_display_name(self, borrower):
+        return borrower_display_name(
+            borrower,
+            imported_username=latest_imported_username(borrower),
+        )
+
     def get_damage_eligible(self, borrower):
         return borrower.unresolved_damage_flag_count < 3
+
+    def get_active_loans_count(self, borrower):
+        if hasattr(borrower, "active_loans_count"):
+            return borrower.active_loans_count
+        return Loan.objects.filter(
+            borrower=borrower,
+            actual_return_date__isnull=True,
+        ).count()
+
+    def get_eligibility_status(self, borrower):
+        return borrower_restriction_summary_for_serialization(borrower)[
+            "eligibility_status"
+        ]
+
+    def get_standing(self, borrower):
+        return borrower_restriction_summary_for_serialization(borrower)["standing"]
+
+    def get_username(self, borrower):
+        return latest_imported_username(borrower)
 
 
 class DamageFlagWriteSerializer(serializers.Serializer):
@@ -325,6 +511,15 @@ class DamageFlagUpdateSerializer(serializers.Serializer):
 class DamageFlagResolutionSerializer(serializers.Serializer):
     resolution_reason = serializers.CharField(max_length=1000)
 
+    def to_internal_value(self, data):
+        if hasattr(data, "keys"):
+            unknown = set(data.keys()) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError(
+                    {field: "This field is not accepted." for field in sorted(unknown)}
+                )
+        return super().to_internal_value(data)
+
     def validate_resolution_reason(self, value):
         if not value.strip():
             raise serializers.ValidationError("Resolution reason is required.")
@@ -345,6 +540,7 @@ class DamageFlagSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+    resolved_by_display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = DamageFlag
@@ -364,13 +560,26 @@ class DamageFlagSerializer(serializers.ModelSerializer):
             "reviewed_by",
             "reviewed_at",
             "resolved_by",
+            "resolved_by_display_name",
             "resolved_at",
             "resolution_reason",
         )
         read_only_fields = fields
 
     def get_borrower_name(self, flag):
-        return str(flag.borrower)
+        return borrower_display_name(
+            flag.borrower,
+            imported_username=getattr(flag, "borrower_imported_username", None),
+        )
 
     def get_reviewed(self, flag):
         return flag.reviewed_at is not None
+
+    def get_resolved_by_display_name(self, flag):
+        resolver = flag.resolved_by
+        if resolver is None:
+            return None
+        full_name = " ".join(
+            name for name in (resolver.first_name, resolver.last_name) if name
+        ).strip()
+        return full_name or resolver.username

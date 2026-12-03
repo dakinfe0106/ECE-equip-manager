@@ -1,20 +1,49 @@
+from django.core.exceptions import ValidationError
 from django.db import connection, models
 from django.db.models import CheckConstraint, Q, UniqueConstraint
 from django.db.models.functions import Lower, Trim
 
-from equipmanager.text import normalize_text
+from equipmanager.text import name_key, normalize_text
 
+NAME_NEEDS_ALNUM = "Name must contain a letter or number."
+
+
+def _archived_suffix(record) -> str:
+    return " (archived)" if record.is_deleted else ""
+
+
+def category_exists_message(existing: "Category") -> str:
+    return f'A category named "{existing.name}" already exists{_archived_suffix(existing)}.'
+
+
+def _with_name_key(update_fields):
+    """Make a `save(update_fields=...)` that writes `name` also write `name_key`."""
+    if update_fields is None or "name" not in update_fields:
+        return update_fields
+    return {*update_fields, "name_key"}
+
+
+def type_exists_message(existing: "EquipmentType") -> str:
+    return (
+        f'An equipment type named "{existing.name}" already exists '
+        f"in this category{_archived_suffix(existing)}."
+    )
 
 class Category(models.Model):
     category_id = models.AutoField(primary_key=True)
     name = models.CharField(max_length=255)
+    name_key = models.CharField(max_length=255, default="", editable=False)
     is_deleted = models.BooleanField(default=False)
 
     class Meta:
         constraints = (
             UniqueConstraint(
-                Lower("name"),
-                name="inventory_category_name_ci_unique",
+                fields=("name_key",),
+                name="inventory_category_name_key_unique",
+            ),
+            CheckConstraint(
+                condition=~Q(name_key=""),
+                name="inventory_category_name_key_nonempty",
             ),
             CheckConstraint(
                 condition=Q(name=Trim("name")) & ~Q(name=""),
@@ -22,8 +51,28 @@ class Category(models.Model):
             ),
         )
 
+    @classmethod
+    def find_conflict(cls, name: str, *, exclude_pk: int | None = None):
+        """Return the category (archived included) whose name matches `name`'s key."""
+        return (
+            cls.objects.filter(name_key=name_key(normalize_text(name)))
+            .exclude(pk=exclude_pk)
+            .first()
+        )
+
+    def clean(self):
+        super().clean()
+        self.name = normalize_text(self.name)
+        if not name_key(self.name):
+            raise ValidationError({"name": NAME_NEEDS_ALNUM})
+        existing = Category.find_conflict(self.name, exclude_pk=self.pk)
+        if existing is not None:
+            raise ValidationError({"name": category_exists_message(existing)})
+
     def save(self, *args, **kwargs):
         self.name = normalize_text(self.name)
+        self.name_key = name_key(self.name)
+        kwargs["update_fields"] = _with_name_key(kwargs.get("update_fields"))
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -39,15 +88,19 @@ class EquipmentType(models.Model):
         related_name="equipment_types",
     )
     name = models.CharField(max_length=255)
+    name_key = models.CharField(max_length=255, default="", editable=False)
     description = models.TextField(default="")
     is_deleted = models.BooleanField(default=False)
 
     class Meta:
         constraints = (
             UniqueConstraint(
-                Lower("name"),
-                "category",
-                name="inventory_equipment_type_category_name_ci_unique",
+                fields=("category", "name_key"),
+                name="inventory_equipment_type_category_name_key_unique",
+            ),
+            CheckConstraint(
+                condition=~Q(name_key=""),
+                name="inventory_equipment_type_name_key_nonempty",
             ),
             CheckConstraint(
                 condition=Q(name=Trim("name")) & ~Q(name=""),
@@ -55,9 +108,37 @@ class EquipmentType(models.Model):
             ),
         )
 
+    @classmethod
+    def find_conflict(
+        cls, category_id: int, name: str, *, exclude_pk: int | None = None
+    ):
+        """Return the type in `category_id` (archived included) matching `name`'s key."""
+        return (
+            cls.objects.filter(
+                category_id=category_id, name_key=name_key(normalize_text(name))
+            )
+            .exclude(pk=exclude_pk)
+            .first()
+        )
+
+    def clean(self):
+        super().clean()
+        self.name = normalize_text(self.name)
+        if not name_key(self.name):
+            raise ValidationError({"name": NAME_NEEDS_ALNUM})
+        if self.category_id is None:
+            return
+        existing = EquipmentType.find_conflict(
+            self.category_id, self.name, exclude_pk=self.pk
+        )
+        if existing is not None:
+            raise ValidationError({"name": type_exists_message(existing)})
+
     def save(self, *args, **kwargs):
         self.name = normalize_text(self.name)
+        self.name_key = name_key(self.name)
         self.description = normalize_text(self.description)
+        kwargs["update_fields"] = _with_name_key(kwargs.get("update_fields"))
         super().save(*args, **kwargs)
 
     def __str__(self):
