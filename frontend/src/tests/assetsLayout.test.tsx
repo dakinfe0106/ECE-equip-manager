@@ -11,6 +11,7 @@ function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
     asset_id: 1,
     asset_identifier: 'ECE-OSC-001',
     name: 'Rigol DS1054Z',
+    serial_number: '',
     acquisition_date: '2022-09-01',
     status: 'Available',
     equipment_type: {

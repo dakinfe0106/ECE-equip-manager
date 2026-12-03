@@ -23,7 +23,7 @@ Do not copy these prototype habits:
 
 ## 2. Pages and routes
 
-The sidebar has a **Workspace** group and, for Administrators only, an **Administration** group. Create and detail screens are modals, not separate routes.
+The sidebar has a **Workspace** group and, for Technicians, a **Technician management** group. Create and detail screens are modals, not separate routes.
 
 | Sidebar label | Route | Who sees it | Main API resource |
 | --- | --- | --- | --- |
@@ -35,15 +35,18 @@ The sidebar has a **Workspace** group and, for Administrators only, an **Adminis
 | Maintenance | `/maintenance` | Technician, Administrator | `maintenance-records/`; create, view, and completion workflows are integrated. |
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
 | Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Inventory and lending exports are available via `assets/export/` and `loans/export/`. Equipment spreadsheet import remains pending. |
-| Users & Access | `/users` | Administrator | `users/` |
+| Settings | `/settings` | Technician | Technician self-profile, password change, and account/security help through `auth/` |
+| Technician Accounts | `/users` | Technician | `users/` (account-management implementation is tracked separately) |
+| Forgot password | `/forgot-password` | Everyone | `auth/password/reset/` |
+| Reset password | `/reset-password` | Anyone with a valid email link | `auth/password/reset/confirm/` |
 
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
 - Borrower search matches name, imported username, or UNB ID. The compact toolbar keeps search and Filters together on desktop. Filters opens a right-aligned popover with Eligibility Status, Standing, and Active Loans; its options remain drafts until Apply Filters is clicked. Applying filters submits them with the current search and returns to page one. Reset clears and applies all filters while retaining the search text and applied search. Closing without applying (close button, outside click, or Escape) discards draft filter changes. The button displays the number of applied filters. The popover remains within the viewport on small screens and is not clipped by the results panel; focus moves into it when opened and returns to the Filters button when dismissed with Escape or its close/apply controls. The backend filters before pagination. Borrower eligibility is explicitly provisional under currently implemented annual-authorization, overdue-loan, and reviewed-damage rules; it does not verify or imply equipment certifications. The prototype's sample eligibility/certification values are synthetic; the implemented borrower details use backend status values and do not display unprovided certification or loan details.
 - Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
 - **Certification requirements:** The Add Asset form displays the catalog and lets Technicians and Administrators add certification names and assign requirements to the selected or newly created equipment type. Borrower certifications are assigned in the borrower details modal and the Add Borrower form; checkout verification remains pending.
-- **In-progress pages:** Users & Access displays "This page is still in progress." Import & Export supports annual borrower-list import and inventory/lending exports; equipment spreadsheet import remains pending. Navigation and direct page access follow the roles in the table above; frontend guards do not replace backend authorization.
-- **Sidebar:** the desktop sidebar follows the prototype at 248px, with the brand mark, Workspace links, administrator-only Administration group, and signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
+In-progress pages: Technician Accounts displays “This page is still in progress” until its separately tracked implementation is integrated. Settings, profile, and password operations are enforced by Django as well as frontend route guards.
+Sidebar: The desktop sidebar follows the prototype at 248px, with Workspace links, a Technician management group for Technicians, and the signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
 
 ## 3. Design tokens
 
@@ -154,7 +157,6 @@ Until the team decides, build what database.md supports and leave the extra desi
 
 | Design shows | Docs currently say | Until decided |
 | --- | --- | --- |
-| Serial Number on assets | No such field | Leave the field out |
 | Required certifications typed on each asset | Certifications belong to the **equipment type** | Show the type's certifications read-only on the asset |
 | Overall borrower eligibility (Eligible/Ineligible) and a per-term eligible-borrowers import | Annual authorization list import, overdue and damage restrictions are implemented; certification verification is pending | Show provisional Eligible when current annual authorization exists, there are no overdue open loans, and fewer than three unresolved reviewed damage incidents exist. Show Ineligible for a known restriction and Unavailable when a required input is unknown. Explain that certification verification is not included. |
 | Reviewed damage incidents, warning count, edit, and resolution | Persistent `DamageFlag` history and edit audit are implemented; `negligent_damage_flag` remains a separate legacy boolean | Show unresolved reviewed incidents and resolved history; only unresolved incidents count toward damage-based warnings |
@@ -164,8 +166,7 @@ Until the team decides, build what database.md supports and leave the extra desi
 | Borrower last name required | Last name optional | Optional |
 | Return marked Damaged has no maintenance option | Return may go straight to maintenance if damaged | Ask the PO before building returns |
 | No Categories or Equipment Types pages; they are created inline from the asset form | Category and type names must be managed, archived, and restored | Create categories and types inline from the Add Asset modal ("+ Create New Category" and "+ Create New Equipment Type"). Demo frontend routes remain removed; source components and APIs are retained. The final management, archive, and restore screens remain pending. |
-| Add Asset form has no Asset ID field | `asset_identifier` is required and unique | Keep the Asset ID field in the form |
-| Category and equipment type can be changed on an existing asset | The asset edit API accepts `name` and `acquisition_date` only | Show category and type read-only in the details modal |
+| Category and equipment type can be changed on an existing asset | The asset edit API accepts `name`, `serial_number`, and `acquisition_date` only | Show category and type read-only in the details modal |
 | Asset search matches ID or name | The API's `search` matches the Asset ID or name | Decided: search by ID or name |
 | Assets page has View by (category, type), a Filters popover (category, type, status), and Include Archived | The asset list filters by category and equipment type, not status, and returns active assets only | View by groups assets in the frontend. Filters has category and equipment type only. Show Include Archived disabled |
 
@@ -224,4 +225,4 @@ Export Records shows
 an Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,
 prevents duplicate requests, and shows a success or error message. The prototype's other
-export types, date range inputs, and the Serial Number column are not built.
+export types and date range inputs are not built.

@@ -173,11 +173,21 @@ DB_HOST=localhost
 DB_PORT=5432
 
 CORS_ALLOWED_ORIGINS=http://localhost:5173
+
+FRONTEND_BASE_URL=http://localhost:5173
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=<your SMTP host>
+EMAIL_PORT=587
+EMAIL_HOST_USER=<your SMTP username>
+EMAIL_HOST_PASSWORD=<your SMTP password>
+EMAIL_USE_TLS=True
+DEFAULT_FROM_EMAIL=<your verified sender>
 ```
 
 `.env` is ignored by Git.
 
 `.env.example` is committed and should contain required variable names, but not real secrets.
+Forgot-password email delivery needs your own SMTP provider values in the ignored `.env`; never commit them. The application does not print reset links to the console. Reset links expire after one hour. Schedule `python manage.py prune_expired_login_windows` daily to clean up failed-login tracking rows.
 
 ## 4. Generate a Django secret key
 
@@ -472,8 +482,12 @@ All endpoints live under `/api/` and end with a trailing slash.
 | GET | `/api/loans/` | Technician or Administrator. Read-only loan history with status, expected-return-date, asset-status, and search filters; see the [loans contract](Backend.md#issue-110-read-only-loans-contract). |
 | GET | `/api/auth/csrf/` | Public. Sets the CSRF cookie and returns `{csrfToken}`. |
 | POST | `/api/auth/login/` | Public, CSRF-protected. Accepts `{username, password}`; returns the current user or `400` for invalid credentials. |
-| GET | `/api/auth/me/` | Returns `id`, `username`, `first_name`, `last_name`, `role`, and `role_label`; returns `403` when signed out. |
+| GET | `/api/auth/me/` | Returns `id`, `username`, `first_name`, `last_name`, `email`, `role`, and `role_label`; returns `403` when signed out. |
 | POST | `/api/auth/logout/` | Public, CSRF-protected. Ends the session; returns `204` even when already signed out. |
+| GET, PATCH | `/api/auth/profile/` | Active Technician only. Reads or updates the signed-in user's first name, last name, and email; username and role are read-only. |
+| POST | `/api/auth/password/change/` | Active Technician only, CSRF-protected; requires current and new password plus confirmation. |
+| POST | `/api/auth/password/reset/` | Public, CSRF-protected. Returns the same `202` message for every valid email address; emails a one-time link to a matching active Technician. |
+| POST | `/api/auth/password/reset/confirm/` | Public, CSRF-protected. Sets a password from a valid one-hour reset link; invalid links get a generic error. |
 | GET | `/api/categories/` | Authenticated. Lists active equipment categories for the asset form. |
 | POST | `/api/categories/` | Technician or Administrator. Creates a category from `{name}`. The name is trimmed and must not match an existing category's name key ([database.md](database.md#1-conventions)), including archived categories; a match returns `400` naming the existing category. |
 | GET | `/api/categories/summary/` | Authenticated. Lists categories for the retained category-management components (no demo page route), ordered by `category_id`, with `is_deleted` and `equipment_type_count`. Supports `search` (name contains) and `deleted` (`false` by default, `true`, or `all`). |
@@ -501,11 +515,16 @@ All endpoints live under `/api/` and end with a trailing slash.
 | POST | `/api/borrowers/<borrower_id>/damage-flags/<damage_flag_id>/` | Technician or Administrator. Resolves an unresolved incident with a required `resolution_reason`; retains the incident in history. |
 | GET | `/api/loans/` | Technician or Administrator. Read-only loan history ordered by loan ID; supports `borrower_unb_id` for exact borrower-specific history (including active, overdue, and returned loans), status, expected-return date bounds, current asset status, and general search across borrower/asset details. The borrower filter combines with other filters and can be cleared in the Lending UI without changing them. |
 | GET | `/api/loans/export/` | Technician or Administrator. Downloads all loans with borrower details and Active/Overdue/Completed status as an Excel workbook; see [Record exports](Backend.md#record-exports). |
+<<<<<<< HEAD
+| POST | `/api/loans/` | Technician or Administrator. Checks out an available asset to an eligible borrower; accepts `{asset_id, borrower_id, expected_return_date}` and sets `Asset.status` to `On_Loan` transactionally. |
+| POST | `/api/assets/` | Technician or Administrator. Creates an asset from `{name, equipment_type_id}` (optional `serial_number` and `acquisition_date`) with an active equipment type. The Asset ID is generated (`EMS-000123`); sending `asset_identifier` returns `400`. Status starts as `Available`. |
+=======
 | POST | `/api/loans/` | Technician or Administrator. Checks out an available asset to a borrower authorized by the current annual list and meeting existing overdue/damage restrictions; accepts `{asset_id, borrower_id, expected_return_date}` and sets `Asset.status` to `On_Loan` transactionally. Certification verification remains pending client input. |
 | POST | `/api/assets/` | Authenticated. Creates an asset with an active `equipment_type_id`; status starts as `Available`. |
+>>>>>>> 6cd8b40b8dd338e0eefe8e5a316c1f555dce2564
 | GET | `/api/assets/export/` | Technician or Administrator. Downloads active inventory, including Retired assets, as an Excel workbook; see [Record exports](Backend.md#record-exports). |
 | GET | `/api/assets/<asset_id>/` | Authenticated. Returns one asset. |
-| PATCH | `/api/assets/<asset_id>/` | Authenticated asset edit; accepts `name` and `acquisition_date` only. |
+| PATCH | `/api/assets/<asset_id>/` | Authenticated asset edit; accepts `name`, `serial_number`, and `acquisition_date` only. |
 | GET | `/api/maintenance-records/` | Technician or Administrator. Lists maintenance history; supports `status` (`all`, `in_progress`, `completed`), `maintenance_type`, `priority`, `asset_identifier`, and `asset_id` filters. |
 | POST | `/api/maintenance-records/` | Technician or Administrator. Creates an open maintenance record and sets the eligible asset to `Under_Maintenance` transactionally. |
 | GET | `/api/maintenance-records/<id>/` | Technician or Administrator. Returns a maintenance record, including completed history. |

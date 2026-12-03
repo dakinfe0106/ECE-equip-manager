@@ -86,7 +86,6 @@ const server = setupServer(
   }),
   http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
     const body = (await request.json()) as {
-      asset_identifier: string
       name: string
       equipment_type_id: number
     }
@@ -94,7 +93,7 @@ const server = setupServer(
     if (assetCreateFailures > 0) {
       assetCreateFailures -= 1
       return HttpResponse.json(
-        { asset_identifier: ['An asset with this Asset ID already exists.'] },
+        { name: ['Ensure this field has no more than 255 characters.'] },
         { status: 400 },
       )
     }
@@ -102,8 +101,9 @@ const server = setupServer(
     return HttpResponse.json(
       {
         asset_id: 1,
-        asset_identifier: body.asset_identifier,
+        asset_identifier: 'EMS-000001',
         name: body.name,
+        serial_number: '',
         acquisition_date: null,
         status: 'Available',
         equipment_type: { type_id: type.type_id, name: type.name, description: '', category: type.category },
@@ -120,7 +120,6 @@ function renderAssetsPage() {
 async function openAddAsset(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText('No active assets are available.')
   await user.click(screen.getByRole('button', { name: 'Add Asset' }))
-  await user.type(screen.getByLabelText(/Asset ID/), 'NEW-001')
   await user.type(screen.getByLabelText(/Asset name/i), 'Bench meter')
 }
 
@@ -164,7 +163,7 @@ describe('Add Asset with a new category or equipment type', () => {
     await user.type(screen.getByLabelText(/Equipment type name/), 'Multimeters')
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
 
-    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(await screen.findByText('Asset EMS-000001 was added successfully.')).toBeTruthy()
     expect(posts.map((post) => post.path)).toEqual(['categories', 'equipment-types', 'assets'])
     expect(posts[0].body).toEqual({ name: 'Test Equipment' })
     expect(posts[1].body).toEqual({ name: 'Multimeters', category_id: 11 })
@@ -184,7 +183,7 @@ describe('Add Asset with a new category or equipment type', () => {
     await user.type(screen.getByLabelText(/Equipment type name/), 'Saws')
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
 
-    await screen.findByText('Asset NEW-001 was added successfully.')
+    await screen.findByText('Asset EMS-000001 was added successfully.')
     expect(posts.map((post) => post.path)).toEqual(['equipment-types', 'assets'])
     expect(posts[0].body).toEqual({ name: 'Saws', category_id: 1 })
   })
@@ -280,7 +279,7 @@ describe('Add Asset with a new category or equipment type', () => {
     expect((certificationCheckbox as HTMLInputElement).checked).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
 
-    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(await screen.findByText('Asset EMS-000001 was added successfully.')).toBeTruthy()
     expect(posts.map((post) => post.path)).toEqual([
       'certifications',
       'equipment-types',
@@ -309,7 +308,7 @@ describe('Add Asset with a new category or equipment type', () => {
     expect((saveAssetButton as HTMLButtonElement).disabled).toBe(false)
 
     await user.click(saveAssetButton)
-    expect(await screen.findByText('Asset NEW-001 was added successfully.')).toBeTruthy()
+    expect(await screen.findByText('Asset EMS-000001 was added successfully.')).toBeTruthy()
     expect(posts[0]).toMatchObject({
       path: 'equipment-types/1/certifications',
       body: { certification_ids: [8] },
@@ -328,12 +327,12 @@ describe('Add Asset with a new category or equipment type', () => {
     await user.type(screen.getByLabelText(/Equipment type name/), 'Lenses')
 
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
-    expect(await screen.findByText('An asset with this Asset ID already exists.')).toBeTruthy()
+    expect(await screen.findByText('Ensure this field has no more than 255 characters.')).toBeTruthy()
     expect((categorySelect() as HTMLSelectElement).selectedOptions[0].textContent).toBe('Optics')
     expect((typeSelect() as HTMLSelectElement).selectedOptions[0].textContent).toBe('Lenses')
 
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
-    await screen.findByText('Asset NEW-001 was added successfully.')
+    await screen.findByText('Asset EMS-000001 was added successfully.')
     expect(posts.map((post) => post.path)).toEqual([
       'categories',
       'equipment-types',
@@ -356,7 +355,7 @@ describe('Add Asset with a new category or equipment type', () => {
     await user.type(screen.getByLabelText(/Equipment type name/), 'First Type')
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
 
-    await screen.findByText('Asset NEW-001 was added successfully.')
+    await screen.findByText('Asset EMS-000001 was added successfully.')
   })
 
   it('requires the new names before saving', async () => {
@@ -381,7 +380,7 @@ describe('Add Asset with a new category or equipment type', () => {
     await user.type(screen.getByLabelText(/Category name/), 'Optics')
     await user.type(screen.getByLabelText(/Equipment type name/), 'Lenses')
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
-    await screen.findByText('Asset NEW-001 was added successfully.')
+    await screen.findByText('Asset EMS-000001 was added successfully.')
     // Page load, modal load, and the page's reload after the create.
     await waitFor(() => expect(categoryRequests).toBe(3))
 

@@ -16,6 +16,7 @@ import {
   screen,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import * as assetsApi from '../features/assets/api'
 import type { AssetRecord } from '../features/assets/api'
 import AssetDetails from '../features/assets/components/AssetDetails'
 import AssetTable from '../features/assets/components/AssetTable'
@@ -26,6 +27,7 @@ function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
     asset_id: 1,
     asset_identifier: 'ECE-OSC-001',
     name: 'Rigol DS1054Z',
+    serial_number: '',
     acquisition_date: '2022-09-01',
     status: 'On_Loan',
     equipment_type: {
@@ -75,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe('AssetDetails modal', () => {
@@ -133,8 +136,8 @@ describe('AssetDetails modal', () => {
     expect(html).toContain('Save Changes')
     expect(html).toContain('Close asset details')
 
-    // Serial Number should not be displayed.
-    expect(html).not.toContain('Serial Number')
+    // Serial Number is optional and editable.
+    expect(html).toContain('Serial Number')
 
     // Verify history placeholders.
     expect(html).toContain('View Lending History')
@@ -306,6 +309,46 @@ describe('AssetTable', () => {
     expect(html).toContain('aria-haspopup="dialog"')
     expect(html).toContain('row-selected')
     expect(html).not.toContain('EQUIPMENT RECORD')
+  })
+
+  it('saves a trimmed serial number without sending the Asset ID', async () => {
+    const updated = makeAsset({ serial_number: 'DS1ZA123' })
+    const update = vi.spyOn(assetsApi, 'updateAsset').mockResolvedValue(updated)
+    const onAssetUpdated = vi.fn()
+    const user = userEvent.setup()
+    render(withAuth(
+      <AssetDetails asset={makeAsset()} onAssetUpdated={onAssetUpdated} onClose={noop} />,
+    ))
+
+    await user.type(screen.getByLabelText('Serial Number'), '  DS1ZA123  ')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    expect(update).toHaveBeenCalledWith(1, {
+      name: 'Rigol DS1054Z',
+      serial_number: 'DS1ZA123',
+      acquisition_date: '2022-09-01',
+    })
+    expect(onAssetUpdated).toHaveBeenCalledWith(updated)
+    expect(await screen.findByText('Changes saved for ECE-OSC-001.')).toBeTruthy()
+  })
+
+  it('shows the serial number to a view-only user', () => {
+    const viewOnly = {
+      ...technicianAuth,
+      user: { ...technicianAuth.user!, role: 'FACULTY' as const, role_label: 'Faculty' },
+    }
+
+    const withSerial = renderToString(withAuth(
+      <AssetDetails asset={makeAsset({ serial_number: 'DS1ZA123' })} onAssetUpdated={noop} onClose={noop} />,
+      viewOnly,
+    ))
+    const withoutSerial = renderToString(withAuth(
+      <AssetDetails asset={makeAsset()} onAssetUpdated={noop} onClose={noop} />,
+      viewOnly,
+    ))
+
+    expect(withSerial).toContain('DS1ZA123')
+    expect(withoutSerial).toMatch(/Serial Number<\/dt><dd[^>]*>Not recorded/)
   })
 
   it('hides asset editing from a view-only user', () => {

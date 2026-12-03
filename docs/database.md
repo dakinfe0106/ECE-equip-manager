@@ -12,7 +12,7 @@
 - String normalization:
   - Every entry point (API, Django admin, services, and imports) trims leading and trailing whitespace before saving.
   - Required strings must be nonempty after trimming. A database check constraint rejects empty or untrimmed values as the final guard.
-  - Optional strings (`EquipmentType.description`, `Borrower.display_name`, `Borrower.last_name`) are trimmed on input and may be empty.
+  - Optional strings (`EquipmentType.description`, `Borrower.display_name`, `Borrower.last_name`, `Asset.serial_number`) are trimmed on input and may be empty.
   - Values keep the case they were entered in. Where a column is unique ignoring case, a unique constraint on `Lower(<column>)` enforces it.
   - Category and equipment type names are compared by a name key: lowercase letters and digits only, minus one trailing `s` (`Multi-meters`, `multimeter`, and `Multimeter` all match). The key is stored in `name_key`; the name keeps its spelling.
   - Application validation produces user-facing errors; constraints are the final guard. See [Backend.md](Backend.md#models) for the implementation pattern.
@@ -50,13 +50,16 @@
 | ---------------- | ------------ | -------- | ----------------------------------------------------------- |
 | asset_id         | int          | No       | PK                                                          |
 | type_id          | int          | No       | FK → EquipmentType.type_id (`PROTECT`)                           |
-| asset_identifier | varchar(100) | No       | Trimmed, nonempty; globally unique ignoring case (`SHOP-001` and `shop-001` are the same ID), including soft-deleted |
+| asset_identifier | varchar(100) | No       | Generated on creation and never changed; trimmed, nonempty; globally unique ignoring case (`SHOP-001` and `shop-001` are the same ID), including soft-deleted |
 | name             | varchar(255) | No       | Trimmed, nonempty                                           |
+| serial_number    | varchar(100) | No       | Default empty string `""` (optional input); trimmed; not unique |
 | acquisition_date | date         | **Yes**  | Optional for imported/older assets                          |
 | status           | varchar(20)  | No       | Default `Available`; choices below                          |
 | is_deleted       | boolean      | No       | Default `False`                                             |
 
 **Asset statuses:** `Available`, `On_Loan`, `Under_Maintenance`, `Retired`.
+
+**Generated Asset IDs:** every new asset, whether created through the API, Django admin, or an import, gets the next ID from the PostgreSQL sequence `inventory_asset_identifier_seq`, formatted as `EMS-` followed by at least six digits (`EMS-000123`). A number whose ID already exists, ignoring case, is skipped. Users cannot enter or change Asset IDs. IDs created before generation existed keep their values.
 
 Asset ID search trims surrounding whitespace and matches identifiers by case-insensitive substring. A full identifier returns its matching asset. Asset results are paginated at 20 per page. Results exclude assets whose asset, equipment type, or category is soft-deleted.
 
@@ -223,6 +226,20 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 `Borrower.unb_id` and `SystemUser.unb_id` are **independently** unique; the same person may appear in both tables. The approved Technician, Faculty, and Administrator access roles are stored in `users.User.role`. The backend enforces the role policy for each protected operation; a role label alone is never authorization.
 
+### LoginFailureWindow
+
+Short-lived failed-login state for the approved five-attempt/15-minute cooldown policy. The key is an HMAC of the normalized username and client IP so raw identifiers are not stored.
+
+| Column | Type | Nullable | Constraints/default |
+| --- | --- | --- | --- |
+| key | varchar(64) | No | PK; HMAC bucket key |
+| failed_attempts | smallint | No | Default `0` |
+| window_started_at | timestamp | No | Start of current 15-minute window |
+| locked_until | timestamp | **Yes** | End of the 15-minute sign-in cooldown |
+| updated_at | timestamp | No | Automatically updated |
+
+Expired rows are removed by `python manage.py prune_expired_login_windows`; deployments should schedule it daily.
+
 ## 3. Relationships
 
 - Category **1 → many** EquipmentType.
@@ -311,7 +328,7 @@ is required.
 
 ## 5. Permissions scope
 
-Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only authorized personnel may access the web application; temporary staff access must be revocable. **Working policy:** Technicians manage inventory, borrowers, loans, certifications, and maintenance; Faculty may view inventory and analytics; Administrators have these abilities plus user-access management. The current implementation stores each role on `users.User.role`; available inventory endpoints allow all roles to read and only Technicians and Administrators to create, change, or delete inventory. As additional business endpoints are added, enforce each role's policy server-side. Revisit only if client feedback changes required actions.
+Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only authorized personnel may access the web application; temporary staff access must be revocable. **Working policy:** Technicians manage inventory, borrowers, loans, certifications, and maintenance; Faculty may view inventory and analytics; Administrators retain their existing permissions on other application areas. Per the client clarification, account self-service and technician-account management are available only to active Technicians, and all Technicians have equal access there. These account-area rules do not change other page permissions. The current implementation stores each role on `users.User.role`; available inventory endpoints allow all roles to read and only Technicians and Administrators to create, change, or delete inventory. Enforce each role's policy server-side.
 
 ## 6. Implementation and migrations
 
