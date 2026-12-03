@@ -531,6 +531,7 @@ All endpoints live under `/api/` and end with a trailing slash.
 | GET | `/api/technicians/` | Active Technician only. Lists Technician accounts, including inactive accounts. |
 | POST | `/api/technicians/` | Active Technician only. Creates a Technician account with validated EMS credentials. |
 | POST | `/api/technicians/<user_id>/deactivate/` | Active Technician only. Deactivates an account while preserving history; prevents deactivation of the last active Technician. |
+| POST | `/api/technicians/<user_id>/restore/` | Active Technician only. Restores an inactive Technician account without changing its credentials or history. |
 
 The general asset edit endpoint keeps `asset_identifier`, `equipment_type`, and `status` read-only. Status transitions must use their corresponding loan, maintenance, retirement, or reactivation workflow so related records and state changes remain consistent.
 

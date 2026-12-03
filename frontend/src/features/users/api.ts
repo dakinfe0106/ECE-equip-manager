@@ -87,3 +87,13 @@ export async function deactivateTechnicianAccount(id: number): Promise<Technicia
   if (!response.ok) throw await parseError(response, 'Could not deactivate the technician account.')
   return response.json() as Promise<TechnicianAccount>
 }
+
+export async function restoreTechnicianAccount(id: number): Promise<TechnicianAccount> {
+  const csrfToken = await fetchCsrfToken()
+  const response = await sessionFetch(`${apiBaseUrl}/technicians/${id}/restore/`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'X-CSRFToken': csrfToken },
+  })
+  if (!response.ok) throw await parseError(response, 'Could not restore the technician account.')
+  return response.json() as Promise<TechnicianAccount>
+}

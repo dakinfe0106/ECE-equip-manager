@@ -39,6 +39,7 @@ from .services import (
     login_failure_key,
     login_is_locked,
     record_login_failure,
+    restore_technician_account,
     send_technician_password_reset,
 )
 
@@ -223,6 +224,19 @@ class DeactivateTechnicianAccount(APIView):
     def post(self, request, user_id):
         try:
             account = deactivate_technician_account(user_id=user_id, actor_id=request.user.pk)
+        except TechnicianAccountRuleError as exc:
+            return Response(exc.errors, status=exc.status)
+        return Response(TechnicianAccountSerializer(account).data)
+
+
+@method_decorator(never_cache, name='dispatch')
+@method_decorator(csrf_protect, name='dispatch')
+class RestoreTechnicianAccount(APIView):
+    permission_classes = (IsAuthenticated, IsTechnician)
+
+    def post(self, request, user_id):
+        try:
+            account = restore_technician_account(user_id=user_id)
         except TechnicianAccountRuleError as exc:
             return Response(exc.errors, status=exc.status)
         return Response(TechnicianAccountSerializer(account).data)

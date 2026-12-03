@@ -8,6 +8,7 @@ import {
   createTechnicianAccount,
   deactivateTechnicianAccount,
   getTechnicianAccounts,
+  restoreTechnicianAccount,
   updateTechnicianAccount,
   type TechnicianAccount,
 } from '../features/users/api'
@@ -16,6 +17,7 @@ vi.mock('../features/users/api', () => ({
   createTechnicianAccount: vi.fn(),
   deactivateTechnicianAccount: vi.fn(),
   getTechnicianAccounts: vi.fn(),
+  restoreTechnicianAccount: vi.fn(),
   updateTechnicianAccount: vi.fn(),
   TechnicianAccountsError: class TechnicianAccountsError extends Error {
     status = 400
@@ -38,6 +40,7 @@ afterEach(cleanup)
 const getAccountsMock = vi.mocked(getTechnicianAccounts)
 const createAccountMock = vi.mocked(createTechnicianAccount)
 const deactivateAccountMock = vi.mocked(deactivateTechnicianAccount)
+const restoreAccountMock = vi.mocked(restoreTechnicianAccount)
 const updateAccountMock = vi.mocked(updateTechnicianAccount)
 
 beforeEach(() => {
@@ -51,6 +54,11 @@ describe('TechnicianAccountsPage', () => {
     render(withAuth(<TechnicianAccountsPage />))
     expect(await screen.findByText('shoptech')).toBeTruthy()
     expect(screen.getByText('secondtech')).toBeTruthy()
+    expect(screen.getByText('Actions')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit secondtech' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Deactivate secondtech' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit shoptech' })).toBeNull()
+    expect(screen.getByText('Edit your profile in Settings')).toBeTruthy()
     const search = screen.getByRole('searchbox', { name: 'Search technicians' })
     expect(search.getAttribute('placeholder')).toBe('Search name, username, or email…')
     await user.selectOptions(screen.getByLabelText('Status'), 'inactive')
@@ -104,19 +112,73 @@ describe('TechnicianAccountsPage', () => {
     const user = userEvent.setup()
     deactivateAccountMock.mockResolvedValue({ ...secondTechnician, is_active: false })
     render(withAuth(<TechnicianAccountsPage />))
-    // Open the selected technician's edit modal
-    await user.click(
-      await screen.findByRole('button', { name: 'Second Technician' }))
-    // Confirm the modal opened before looking for its actions
-    expect(await screen.findByRole('heading', {
-      name: 'Edit Technician',})).toBeTruthy()
-    const deactivateButton = await screen.findByRole('button', {
-      name: 'Deactivate account',})
-    expect(deactivateButton).toBeTruthy()
-    await user.click(deactivateButton)
+    await user.click(await screen.findByRole('button', { name: 'Deactivate secondtech' }))
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Deactivate account' }))
     await waitFor(() => expect(deactivateAccountMock).toHaveBeenCalledWith(2))
     expect(await screen.findByText('Inactive', { selector: 'span' })).toBeTruthy()
+  })
+
+  it('keeps accounts with blank names manageable by username', async () => {
+    const user = userEvent.setup()
+    const namelessTechnician = {
+      ...secondTechnician, username: 'nameless', first_name: '', last_name: '',
+    }
+    getAccountsMock.mockResolvedValue([technician, namelessTechnician])
+    render(withAuth(<TechnicianAccountsPage />))
+
+    expect(await screen.findByRole('button', { name: 'nameless' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Edit nameless' }))
+    expect(screen.getByDisplayValue('nameless')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Deactivate nameless' }))
+    const confirmation = screen.getByRole('alertdialog').textContent
+    expect(confirmation).toContain('nameless')
+    expect(confirmation).toContain('will no longer be able to sign in')
+  })
+
+  it('cancels a restoration without calling the API', async () => {
+    const user = userEvent.setup()
+    const inactiveTechnician = { ...secondTechnician, is_active: false }
+    getAccountsMock.mockResolvedValue([technician, inactiveTechnician])
+    render(withAuth(<TechnicianAccountsPage />))
+
+    await user.click(await screen.findByRole('button', { name: 'Restore secondtech' }))
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(restoreAccountMock).not.toHaveBeenCalled()
+    expect(screen.getByText('Inactive', { selector: 'span' })).toBeTruthy()
+  })
+
+  it('restores an inactive account and updates its status', async () => {
+    const user = userEvent.setup()
+    const inactiveTechnician = { ...secondTechnician, is_active: false }
+    const restoredTechnician = { ...secondTechnician, is_active: true }
+    getAccountsMock.mockResolvedValue([technician, inactiveTechnician])
+    restoreAccountMock.mockResolvedValue(restoredTechnician)
+    render(withAuth(<TechnicianAccountsPage />))
+
+    await user.click(await screen.findByRole('button', { name: 'Restore secondtech' }))
+    expect(screen.getByText(/will be able to sign in again/i)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Restore account' }))
+
+    await waitFor(() => expect(restoreAccountMock).toHaveBeenCalledWith(2))
+    expect(await screen.findAllByText('Active', { selector: 'span' })).toHaveLength(2)
+    expect((await screen.findByRole('status')).textContent).toContain('secondtech was restored.')
+  })
+
+  it('shows an error when account restoration fails', async () => {
+    const user = userEvent.setup()
+    const inactiveTechnician = { ...secondTechnician, is_active: false }
+    getAccountsMock.mockResolvedValue([technician, inactiveTechnician])
+    restoreAccountMock.mockRejectedValue(new Error('Restoration failed.'))
+    render(withAuth(<TechnicianAccountsPage />))
+
+    await user.click(await screen.findByRole('button', { name: 'Restore secondtech' }))
+    await user.click(screen.getByRole('button', { name: 'Restore account' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Restoration failed.')
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
   })
 })

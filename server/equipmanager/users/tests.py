@@ -573,6 +573,68 @@ def test_deactivating_technician_preserves_account_and_prevents_last_active_deac
 
 
 @pytest.mark.django_db
+def test_restoring_technician_reactivates_same_account_and_allows_sign_in(account):
+    target = User.objects.create_user(
+        username='inactive-tech',
+        password='synthetic-password',
+        first_name='Inactive',
+        last_name='Technician',
+        email='inactive@example.test',
+        role=User.Role.TECHNICIAN,
+        is_active=False,
+    )
+    client = APIClient()
+    client.force_authenticate(account)
+
+    response = client.post(f'/api/technicians/{target.pk}/restore/')
+
+    assert response.status_code == 200
+    assert response.data['id'] == target.pk
+    assert response.data['is_active'] is True
+    target.refresh_from_db()
+    assert target.is_active
+    assert target.username == 'inactive-tech'
+    assert target.first_name == 'Inactive'
+    assert target.last_name == 'Technician'
+    assert target.email == 'inactive@example.test'
+    assert target.check_password('synthetic-password')
+
+    login_client = APIClient()
+    login = login_client.post('/api/auth/login/', {
+        'username': 'inactive-tech',
+        'password': 'synthetic-password',
+    }, format='json')
+    assert login.status_code == 200
+    assert login_client.get('/api/auth/me/').status_code == 200
+    assert login_client.get('/api/technicians/').status_code == 200
+    assert client.post(f'/api/technicians/{target.pk}/restore/').data['is_active'] is True
+
+
+@pytest.mark.django_db
+def test_restoring_technician_is_restricted_and_rejects_non_technicians(account):
+    inactive = User.objects.create_user(
+        username='inactive-tech', role=User.Role.TECHNICIAN, is_active=False,
+    )
+    faculty = User.objects.create_user(username='faculty-user', role=User.Role.FACULTY)
+    administrator = User.objects.create_user(
+        username='administrator-user', role=User.Role.ADMINISTRATOR,
+    )
+    client = APIClient()
+
+    assert client.post(f'/api/technicians/{inactive.pk}/restore/').status_code == 403
+    for user in (faculty, administrator):
+        client.force_authenticate(user)
+        assert client.post(f'/api/technicians/{inactive.pk}/restore/').status_code == 403
+
+    client.force_authenticate(account)
+    response = client.post(f'/api/technicians/{faculty.pk}/restore/')
+    assert response.status_code == 404
+    assert client.post('/api/technicians/999999/restore/').status_code == 404
+    inactive.refresh_from_db()
+    assert not inactive.is_active
+
+
+@pytest.mark.django_db
 def test_technician_deactivation_rejects_non_technician_target(account):
     faculty = User.objects.create_user(username='faculty-target', role=User.Role.FACULTY)
     client = APIClient()

@@ -162,3 +162,24 @@ def deactivate_technician_account(*, user_id, actor_id):
     target.is_active = False
     target.save(update_fields=('is_active',))
     return target
+
+
+@transaction.atomic
+def restore_technician_account(*, user_id):
+    """Reactivate an existing Technician account without changing its history."""
+    target = User.objects.select_for_update().filter(
+        pk=user_id,
+        role=User.Role.TECHNICIAN,
+    ).first()
+
+    if target is None:
+        raise TechnicianAccountRuleError(
+            'detail',
+            'Technician account not found.',
+            status=404,
+        )
+
+    if not target.is_active:
+        target.is_active = True
+        target.save(update_fields=('is_active',))
+    return target

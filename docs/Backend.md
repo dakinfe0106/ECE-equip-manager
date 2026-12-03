@@ -24,7 +24,7 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 - DRF defaults are `SessionAuthentication` and `IsAuthenticated`. Inventory endpoints enforce the role policy in [database.md section 5](database.md#5-permissions-scope). The paginated asset list supports case-insensitive search across Asset ID and name, plus combined category and equipment-type filters.
 - Analytics endpoints are read-only and require an authenticated session. The report endpoints live with the owning data: inventory owns availability; lending owns utilization and borrowing activity. They return JSON by default and generate `.xlsx` files on the server with the pinned `openpyxl` dependency when `export=xlsx` is requested.
 - `/api/health/` is a plain Django view, so DRF authentication does not apply to it.
-- The `users` app provides CSRF, login, logout, current-user, Technician profile/password, and Technician-account management endpoints for application-managed sessions (see [section 6](#6-authentication-endpoints)). Technician account creation and deactivation are restricted to active Technicians; account deactivation preserves history and protects the last active Technician.
+- The `users` app provides CSRF, login, logout, current-user, Technician profile/password, and Technician-account management endpoints for application-managed sessions (see [section 6](#6-authentication-endpoints)). Technician account creation, deactivation, and restoration are restricted to active Technicians; these operations preserve the existing account and its history, and deactivation protects the last active Technician.
 
 ## 2. App layout
 
@@ -465,6 +465,7 @@ Implemented in `users/views.py`, `users/serializers.py`, and `users/urls.py`. Re
 | `GET` | `/api/technicians/` | Active Technician only. Lists all Technician accounts, including inactive accounts, with account status. |
 | `POST` | `/api/technicians/` | Active Technician only, CSRF-protected. Creates an active Technician with `{username, first_name, last_name, email, password, confirm_password}`. |
 | `POST` | `/api/technicians/<user_id>/deactivate/` | Active Technician only, CSRF-protected. Deactivates another Technician without deleting their account or history; self-deactivation and deactivation of the last active Technician are blocked. |
+| `POST` | `/api/technicians/<user_id>/restore/` | Active Technician only, CSRF-protected. Reactivates the existing Technician account without changing its credentials or history. |
 
 Notes for the implementation:
 
@@ -473,6 +474,7 @@ Notes for the implementation:
 - Login protection allows five failed attempts in a 15-minute window per normalized username and client IP, then denies sign-in for 15 minutes. Successful sign-in clears that bucket. The database stores only an HMAC bucket key, not the username or IP. Run `python manage.py prune_expired_login_windows` daily to remove expired records.
 - Technician account creation uses Django's `create_user()` password hashing and the configured Django password validators. The management API never accepts a role or Django staff/superuser flags from the client; it always assigns the Technician role. Username duplicates are checked case-insensitively.
 - Account deactivation sets `is_active = False`; it does not delete the user or related lending/maintenance history. A transaction locks the active Technician rows before enforcing the last-active-Technician rule. A Technician cannot deactivate their own account. The management list includes inactive Technician accounts.
+- Account restoration sets `is_active = True` on the existing Technician account. It does not create a duplicate or change the account's credentials or related history; repeating the operation leaves the account active.
 - Run `python manage.py create_initial_technician` once during deployment to create the first EMS Technician. It prompts interactively for the username, name, email, and password; credentials must not be supplied as command-line arguments. It refuses to run while an active Technician already exists. Keep server-shell access restricted; emergency recovery must be performed by an authorized deployment operator after confirming there is no active Technician account.
 - Sessions expire after 30 minutes of inactivity. `SESSION_SAVE_EVERY_REQUEST` refreshes the inactivity deadline on each request. Password-reset links expire after one hour and become invalid immediately after use.
 - Configure `FRONTEND_BASE_URL` and SMTP `EMAIL_*` variables in the local or deployment environment to deliver reset links. Never use the console email backend outside isolated tests because it prints bearer reset links.
@@ -490,7 +492,7 @@ Notes for the implementation:
   - `AuthProvider` checks `/auth/me/` at startup. A business request with `403` triggers a background session recheck without replaying the operation. A valid session retains the page's permission/CSRF error; an anonymous session returns to login.
   - Profile and password self-service APIs, Settings, and technician-account navigation are restricted to active Technicians. Other page-role rules remain unchanged.
   - `users/tests.py` uses `APIClient(enforce_csrf_checks=True)` for authentication, inactive accounts, token rotation, origins, and revocation coverage.
-  - `users/tests.py` also covers Technician-only account management, validation, hashed passwords, deactivation, and last-active protection.
+  - `users/tests.py` also covers Technician-only account management, validation, hashed passwords, deactivation, restoration, and last-active protection.
 
 ## 7. Permissions
 
