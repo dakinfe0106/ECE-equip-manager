@@ -59,6 +59,7 @@ class AssetSerializer(serializers.ModelSerializer):
             "asset_id",
             "asset_identifier",
             "name",
+            "serial_number",
             "acquisition_date",
             "status",
             "equipment_type",
@@ -135,22 +136,19 @@ class AssetCreateSerializer(serializers.ModelSerializer):
             "asset_id",
             "asset_identifier",
             "name",
+            "serial_number",
             "equipment_type_id",
             "acquisition_date",
             "status",
         )
-        read_only_fields = ("asset_id", "status")
-
-    def validate_asset_identifier(self, value):
-        if Asset.objects.filter(asset_identifier__iexact=value).exists():
-            raise serializers.ValidationError(
-                "An asset with this Asset ID already exists."
-            )
-        return value
+        read_only_fields = ("asset_id", "asset_identifier", "status")
 
     def validate(self, attrs):
+        errors = {}
+        if "asset_identifier" in self.initial_data:
+            errors["asset_identifier"] = "Asset IDs are generated automatically."
         if "status" in self.initial_data:
-            raise serializers.ValidationError(
-                {"status": "New assets start as Available."}
-            )
+            errors["status"] = "New assets start as Available."
+        if errors:
+            raise serializers.ValidationError(errors)
         return attrs

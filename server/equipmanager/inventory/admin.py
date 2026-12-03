@@ -19,6 +19,8 @@ class EquipmentTypeAdmin(admin.ModelAdmin):
 
 @admin.register(Asset)
 class AssetAdmin(admin.ModelAdmin):
-    list_display = ('asset_identifier', 'name', 'status', 'acquisition_date')
-    search_fields = ('asset_identifier', 'name')
+    list_display = ('asset_identifier', 'name', 'serial_number', 'status', 'acquisition_date')
+    search_fields = ('asset_identifier', 'name', 'serial_number')
+    # Asset IDs are generated on save and cannot be changed.
+    readonly_fields = ('asset_identifier',)
     list_filter = ('status', 'type__category')

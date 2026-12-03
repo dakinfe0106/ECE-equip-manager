@@ -11,6 +11,7 @@ function makeAsset(
     asset_id: assetId,
     asset_identifier: `A-${assetId}`,
     name: `Asset ${assetId}`,
+    serial_number: '',
     acquisition_date: null,
     status: 'Available',
     equipment_type: {

@@ -12,7 +12,7 @@
 - String normalization:
   - Every entry point (API, Django admin, services, and imports) trims leading and trailing whitespace before saving.
   - Required strings must be nonempty after trimming. A database check constraint rejects empty or untrimmed values as the final guard.
-  - Optional strings (`EquipmentType.description`, `Borrower.display_name`, `Borrower.last_name`) are trimmed on input and may be empty.
+  - Optional strings (`EquipmentType.description`, `Borrower.display_name`, `Borrower.last_name`, `Asset.serial_number`) are trimmed on input and may be empty.
   - Values keep the case they were entered in. Where a column is unique ignoring case, a unique constraint on `Lower(<column>)` enforces it.
   - Category and equipment type names are compared by a name key: lowercase letters and digits only, minus one trailing `s` (`Multi-meters`, `multimeter`, and `Multimeter` all match). The key is stored in `name_key`; the name keeps its spelling.
   - Application validation produces user-facing errors; constraints are the final guard. See [Backend.md](Backend.md#models) for the implementation pattern.
@@ -50,13 +50,16 @@
 | ---------------- | ------------ | -------- | ----------------------------------------------------------- |
 | asset_id         | int          | No       | PK                                                          |
 | type_id          | int          | No       | FK → EquipmentType.type_id (`PROTECT`)                           |
-| asset_identifier | varchar(100) | No       | Trimmed, nonempty; globally unique ignoring case (`SHOP-001` and `shop-001` are the same ID), including soft-deleted |
+| asset_identifier | varchar(100) | No       | Generated on creation and never changed; trimmed, nonempty; globally unique ignoring case (`SHOP-001` and `shop-001` are the same ID), including soft-deleted |
 | name             | varchar(255) | No       | Trimmed, nonempty                                           |
+| serial_number    | varchar(100) | No       | Default empty string `""` (optional input); trimmed; not unique |
 | acquisition_date | date         | **Yes**  | Optional for imported/older assets                          |
 | status           | varchar(20)  | No       | Default `Available`; choices below                          |
 | is_deleted       | boolean      | No       | Default `False`                                             |
 
 **Asset statuses:** `Available`, `On_Loan`, `Under_Maintenance`, `Retired`.
+
+**Generated Asset IDs:** every new asset, whether created through the API, Django admin, or an import, gets the next ID from the PostgreSQL sequence `inventory_asset_identifier_seq`, formatted as `EMS-` followed by at least six digits (`EMS-000123`). A number whose ID already exists, ignoring case, is skipped. Users cannot enter or change Asset IDs. IDs created before generation existed keep their values.
 
 Asset ID search trims surrounding whitespace and matches identifiers by case-insensitive substring. A full identifier returns its matching asset. Asset results are paginated at 20 per page. Results exclude assets whose asset, equipment type, or category is soft-deleted.
 

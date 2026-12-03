@@ -63,6 +63,7 @@ export default function AssetDetails({
 
   const [draft, setDraft] = useState<AssetUpdate>({
     name: asset.name,
+    serial_number: asset.serial_number,
     acquisition_date: asset.acquisition_date,
   })
 
@@ -74,6 +75,7 @@ export default function AssetDetails({
 
   const isDirty =
     draft.name.trim() !== asset.name ||
+    draft.serial_number.trim() !== asset.serial_number ||
     (draft.acquisition_date || null) !==
       (asset.acquisition_date || null)
 
@@ -89,6 +91,7 @@ export default function AssetDetails({
   const startEditing = () => {
     setDraft({
       name: asset.name,
+      serial_number: asset.serial_number,
       acquisition_date: asset.acquisition_date,
     })
 
@@ -113,6 +116,7 @@ export default function AssetDetails({
   const handleDiscardChanges = () => {
     setDraft({
       name: asset.name,
+      serial_number: asset.serial_number,
       acquisition_date: asset.acquisition_date,
     })
 
@@ -164,6 +168,7 @@ export default function AssetDetails({
     try {
       const payload: AssetUpdate = {
         name: draft.name.trim(),
+        serial_number: draft.serial_number.trim(),
         acquisition_date: draft.acquisition_date || null,
       }
 
@@ -176,6 +181,7 @@ export default function AssetDetails({
 
       setDraft({
         name: updatedAsset.name,
+        serial_number: updatedAsset.serial_number,
         acquisition_date: updatedAsset.acquisition_date,
       })
 
@@ -345,6 +351,24 @@ export default function AssetDetails({
 
             <label className="flex min-w-0 flex-col gap-[6px]">
               <span className="text-[10px] font-[650] text-[#8792a2]">
+                Serial Number
+              </span>
+              <input
+                className="w-full rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[12px] text-[#39465a] focus:border-blue-500 focus:outline-none"
+                maxLength={100}
+                placeholder="e.g. FLK-87V-12345"
+                value={draft.serial_number}
+                onChange={(event) => {
+                  setDraft((current) => ({
+                    ...current,
+                    serial_number: event.target.value,
+                  }))
+                }}
+              />
+            </label>
+
+            <label className="flex min-w-0 flex-col gap-[6px]">
+              <span className="text-[10px] font-[650] text-[#8792a2]">
                 Required Certifications
               </span>
               <input
@@ -438,6 +462,15 @@ export default function AssetDetails({
             </dt>
             <dd className="m-0 [overflow-wrap:anywhere] text-[11px] text-[#39465a]">
               {asset.acquisition_date ?? 'Not recorded'}
+            </dd>
+          </div>
+
+          <div>
+            <dt className="mb-[5px] text-[9px] font-[650] tracking-[0.25px] text-[#8792a2] uppercase">
+              Serial Number
+            </dt>
+            <dd className="m-0 [overflow-wrap:anywhere] text-[11px] text-[#39465a]">
+              {asset.serial_number || 'Not recorded'}
             </dd>
           </div>
 
