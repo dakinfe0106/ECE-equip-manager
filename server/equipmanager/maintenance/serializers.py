@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import serializers
 
 from inventory.models import Asset
@@ -57,6 +58,13 @@ class MaintenanceRecordCreateSerializer(serializers.Serializer):
     )
     priority = serializers.ChoiceField(choices=MaintenanceRecord.Priority.choices)
     start_date = serializers.DateField()
+
+    def validate_start_date(self, value):
+        if value > timezone.localdate():
+            raise serializers.ValidationError(
+                "Start date cannot be in the future."
+            )
+        return value
 
 
 class MaintenanceRecordUpdateSerializer(serializers.Serializer):

@@ -1,5 +1,6 @@
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import generics, status
@@ -13,7 +14,7 @@ from equipmanager.excel import excel_response
 from users.permissions import InventoryRolePermissions
 
 from .analytics_reports import availability_report
-from .models import Asset, Category, EquipmentType
+from .models import Asset, Category, Certification, EquipmentType
 from .serializers import (
     AssetCreateSerializer,
     AssetSerializer,
@@ -21,6 +22,9 @@ from .serializers import (
     CategoryCreateSerializer,
     CategorySerializer,
     CategorySummarySerializer,
+    CertificationCreateSerializer,
+    CertificationSerializer,
+    EquipmentTypeCertificationRequirementsSerializer,
     EquipmentTypeCreateSerializer,
     EquipmentTypeLookupSerializer,
     EquipmentTypeSerializer,
@@ -130,10 +134,35 @@ class CategoryLookupList(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
         category = save_or_raise_duplicate(
             serializer,
-            "inventory_category_name_ci_unique",
+            "inventory_category_name_key_unique",
             "A category with this name already exists.",
         )
         return Response(CategorySerializer(category).data, status=status.HTTP_201_CREATED)
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class CertificationListCreate(generics.ListCreateAPIView):
+    queryset = Certification.objects.all().order_by("name", "certification_id")
+    serializer_class = CertificationSerializer
+    permission_classes = (InventoryRolePermissions,)
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return CertificationCreateSerializer
+        return CertificationSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        certification = save_or_raise_duplicate(
+            serializer,
+            "inventory_certification_name_ci_unique",
+            "A certification with this name already exists.",
+        )
+        return Response(
+            CertificationSerializer(certification).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -152,7 +181,7 @@ class EquipmentTypeLookupList(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
         equipment_type = save_or_raise_duplicate(
             serializer,
-            "inventory_equipment_type_category_name_ci_unique",
+            "inventory_equipment_type_category_name_key_unique",
             "An equipment type with this name already exists in this category.",
         )
         return Response(
@@ -188,7 +217,37 @@ class EquipmentTypeLookupList(generics.ListCreateAPIView):
 
             equipment_types = equipment_types.filter(category_id=category_id)
 
-        return equipment_types.select_related("category").order_by("type_id")
+        return (
+            equipment_types.select_related("category")
+            .prefetch_related("certifications")
+            .order_by("type_id")
+        )
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class EquipmentTypeCertificationRequirements(APIView):
+    queryset = EquipmentType.objects.all()
+    permission_classes = (InventoryRolePermissions,)
+
+    def get_queryset(self):
+        return EquipmentType.objects.filter(
+            is_deleted=False,
+            category__is_deleted=False,
+        ).select_related("category")
+
+    def get(self, request, pk):
+        equipment_type = get_object_or_404(self.get_queryset(), pk=pk)
+        return Response(EquipmentTypeLookupSerializer(equipment_type).data)
+
+    def put(self, request, pk):
+        equipment_type = get_object_or_404(self.get_queryset(), pk=pk)
+        serializer = EquipmentTypeCertificationRequirementsSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+        equipment_type.certifications.set(serializer.validated_data["certification_ids"])
+        equipment_type.refresh_from_db()
+        return Response(EquipmentTypeLookupSerializer(equipment_type).data)
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -205,6 +264,7 @@ class AssetListCreateAPIView(generics.ListCreateAPIView):
                 type__category__is_deleted=False,
             )
             .select_related("type__category")
+            .prefetch_related("type__certifications")
             .order_by("asset_id")
         )
 

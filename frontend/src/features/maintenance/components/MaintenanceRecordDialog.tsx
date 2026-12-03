@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   createMaintenanceRecord,
@@ -200,6 +199,11 @@ export default function MaintenanceRecordDialog({
       setErrorMessage(
         'Select equipment and a responsible technician.',
       )
+      return
+    }
+
+    if (startDate > localDate()) {
+      setErrorMessage('Start date cannot be in the future.')
       return
     }
 
@@ -442,6 +446,7 @@ export default function MaintenanceRecordDialog({
                 className="min-h-10 rounded-lg border border-input px-3 text-[12px] font-normal"
                 type="date"
                 required
+                max={localDate()}
                 value={startDate}
                 onChange={(event) => setStartDate(event.target.value)}
               />

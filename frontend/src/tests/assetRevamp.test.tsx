@@ -44,6 +44,7 @@ const server = setupServer(
       category: { category_id: 1, name: 'Tools' },
     },
   ])),
+  http.get(`${apiBaseUrl}/certifications/`, () => HttpResponse.json([])),
   http.post(`${apiBaseUrl}/assets/`, () => HttpResponse.json(asset, { status: 201 })),
 )
 
@@ -109,8 +110,9 @@ describe('Assets page revamp workflows', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Add Asset' }))
     expect(await screen.findByRole('dialog', { name: 'Add Asset' })).toBeTruthy()
-    expect(screen.getByLabelText(/Asset ID/)).toBeTruthy()
+    expect(screen.queryByLabelText(/Asset ID/)).toBeNull()
     expect(screen.getByLabelText(/Asset name/i)).toBeTruthy()
+    expect(screen.getByLabelText(/Serial number/i)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog', { name: 'Add Asset' })).toBeNull()
     expect(createCount).toBe(0)
@@ -120,7 +122,7 @@ describe('Assets page revamp workflows', () => {
     const user = userEvent.setup()
     let createCount = 0
     let requestBody: unknown
-    const createdAsset = { ...asset, asset_id: 2, asset_identifier: 'SHOP-002', name: 'New drill' }
+    const createdAsset = { ...asset, asset_id: 2, asset_identifier: 'EMS-000002', name: 'New drill', serial_number: 'DW-0002' }
     server.use(
       http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
         createCount += 1
@@ -137,19 +139,19 @@ describe('Assets page revamp workflows', () => {
     renderAssetsPage()
 
     await user.click(await screen.findByRole('button', { name: 'Add Asset' }))
-    await user.type(screen.getByLabelText(/Asset ID/), 'SHOP-002')
     await user.type(screen.getByLabelText(/Asset name/i), 'New drill')
+    await user.type(screen.getByLabelText(/Serial number/i), '  DW-0002  ')
     await user.selectOptions(await screen.findByLabelText(/Category/), '1')
     await user.selectOptions(await screen.findByLabelText(/Equipment type/), '1')
     await user.click(screen.getByRole('button', { name: 'Save Asset' }))
 
-    expect(await screen.findByText('Asset SHOP-002 was added successfully.')).toBeTruthy()
+    expect(await screen.findByText('Asset EMS-000002 was added successfully.')).toBeTruthy()
     expect(await screen.findByText('New drill')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Add Asset' })).toBeNull()
     expect(createCount).toBe(1)
     expect(requestBody).toEqual({
-      asset_identifier: 'SHOP-002',
       name: 'New drill',
+      serial_number: 'DW-0002',
       equipment_type_id: 1,
       acquisition_date: null,
     })
@@ -204,7 +206,6 @@ describe('Assets page revamp workflows', () => {
     expect(await screen.findByText('Page two drill')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Add Asset' }))
-    await user.type(screen.getByLabelText(/Asset ID/), 'SHOP-022')
     await user.type(screen.getByLabelText(/Asset name/i), 'New page two drill')
     await user.selectOptions(await screen.findByLabelText(/Category/), '1')
     await user.selectOptions(await screen.findByLabelText(/Equipment type/), '1')

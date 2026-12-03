@@ -15,6 +15,7 @@ const asset = {
     asset_id: 1,
     asset_identifier: 'SHOP-001',
     name: 'Cordless drill',
+    serial_number: '',
     acquisition_date: '2024-03-15',
     status: 'Available' as const,
     equipment_type: {
@@ -119,12 +120,15 @@ describe('Health check API client with mocked HTTP', () => {
 
         const updatedAsset = await updateAsset(1, {
             name: 'Updated drill',
+            serial_number: 'DW-20V-0042',
             acquisition_date: '2024-04-02',
         });
 
         expect(updatedAsset.name).toBe('Updated drill');
+        expect(updatedAsset.serial_number).toBe('DW-20V-0042');
         expect(requestBody).toEqual({
             name: 'Updated drill',
+            serial_number: 'DW-20V-0042',
             acquisition_date: '2024-04-02',
         });
         expect(requestBody).not.toHaveProperty('asset_identifier');
@@ -138,7 +142,7 @@ describe('Health check API client with mocked HTTP', () => {
         expect(types).toEqual([equipmentType]);
     });
 
-    it('creates an asset using the selected equipment type ID', async () => {
+    it('creates an asset without sending an Asset ID', async () => {
         let requestBody: Record<string, unknown> = {};
         let csrfHeader: string | null = null;
         server.use(http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
@@ -148,8 +152,8 @@ describe('Health check API client with mocked HTTP', () => {
         }));
 
         const createdAsset = await createAsset({
-            asset_identifier: 'SHOP-001',
             name: 'Cordless drill',
+            serial_number: 'DW-20V-0001',
             equipment_type_id: 1,
             acquisition_date: '2024-03-15',
         });
@@ -157,26 +161,27 @@ describe('Health check API client with mocked HTTP', () => {
         expect(createdAsset).toEqual(asset);
         expect(csrfHeader).toBe(TEST_CSRF_TOKEN);
         expect(requestBody).toEqual({
-            asset_identifier: 'SHOP-001',
             name: 'Cordless drill',
+            serial_number: 'DW-20V-0001',
             equipment_type_id: 1,
             acquisition_date: '2024-03-15',
         });
+        expect(requestBody).not.toHaveProperty('asset_identifier');
     });
 
     it('returns backend validation details for a failed asset creation', async () => {
         server.use(http.post(`${apiBaseUrl}/assets/`, () =>
-            HttpResponse.json({ asset_identifier: ['An asset with this Asset ID already exists.'] }, { status: 400 }),
+            HttpResponse.json({ equipment_type_id: ['Invalid pk "99" - object does not exist.'] }, { status: 400 }),
         ));
 
         await expect(createAsset({
-            asset_identifier: 'SHOP-001',
             name: 'Cordless drill',
+            serial_number: '',
             equipment_type_id: 1,
             acquisition_date: null,
         })).rejects.toMatchObject({
             status: 400,
-            message: 'An asset with this Asset ID already exists.',
+            message: 'Invalid pk "99" - object does not exist.',
         });
     });
 });

@@ -48,7 +48,10 @@ const flags: DamageFlag[] = [
     reason: 'Broken case after return',
     status: 'resolved',
     created_at: '2025-12-01T09:00:00Z',
+    resolved_by: 'shop-admin',
+    resolved_by_display_name: 'Taylor Technician',
     resolved_at: '2025-12-03T11:00:00Z',
+    resolution_reason: 'Equipment was repaired and the incident closed.',
     reviewed: true,
   },
 ]
@@ -125,7 +128,7 @@ describe('ManageDamageFlagsModal', () => {
     expect(dialog?.className).toContain('max-h-')
     expect(dialog?.className).toContain('overflow-hidden')
     expect(dialog?.parentElement?.className).toContain('p-4')
-    expect(dialog?.parentElement?.className).toContain('backdrop-blur-[2px]')
+    expect(dialog?.parentElement?.className).not.toContain('backdrop-blur')
     expect(dialog?.parentElement?.className).toContain('bg-[rgb(9_18_32_/_48%)]')
     expect(dialog?.querySelector('header')?.className).toContain('border-[#e8ebf0]')
     expect(dialog?.querySelector('footer')?.className).toContain('bg-[#fafbfc]')
@@ -151,7 +154,59 @@ describe('ManageDamageFlagsModal', () => {
     expect(screen.getByText('Returned with cracked housing')).toBeTruthy()
     expect(screen.getByText('Jan 12, 2026 • Reviewed')).toBeTruthy()
     expect(screen.getByText('Note: Reviewed by technician')).toBeTruthy()
+    expect(screen.queryByText('Resolved By')).toBeNull()
+    expect(screen.queryByText('Resolved On')).toBeNull()
+    expect(screen.queryByText('Resolution Reason')).toBeNull()
     expect(container.querySelector('.rounded-\\[8px\\].border.p-2')).toBeTruthy()
+  })
+
+  it('shows read-only resolution details for resolved incidents', () => {
+    render(<DamageFlagList flags={[flags[1]]} />)
+
+    const expectedResolvedOn = new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(flags[1].resolved_at!))
+
+    expect(screen.getByText('Resolved By')).toBeTruthy()
+    expect(screen.getByText('Taylor Technician')).toBeTruthy()
+    expect(screen.getByText('Resolved On')).toBeTruthy()
+    expect(screen.getByText(expectedResolvedOn)).toBeTruthy()
+    expect(screen.getByText('Resolution Reason')).toBeTruthy()
+    expect(screen.getByText('Equipment was repaired and the incident closed.')).toBeTruthy()
+  })
+
+  it('labels absent historical resolution details as not recorded', () => {
+    const historicalFlag: DamageFlag = {
+      ...flags[1],
+      resolved_by: null,
+      resolved_by_display_name: null,
+      resolved_at: null,
+      resolution_reason: '',
+    }
+
+    render(<DamageFlagList flags={[historicalFlag]} />)
+
+    expect(screen.getByText('Resolved By')).toBeTruthy()
+    expect(screen.getByText('Resolved On')).toBeTruthy()
+    expect(screen.getByText('Resolution Reason')).toBeTruthy()
+    expect(screen.getAllByText('Not recorded')).toHaveLength(3)
+  })
+
+  it('falls back to the resolver username when no full name is available', () => {
+    render(
+      <DamageFlagList
+        flags={[{
+          ...flags[1],
+          resolved_by_display_name: null,
+        }]}
+      />,
+    )
+
+    expect(screen.getByText('shop-admin')).toBeTruthy()
   })
 
   it('requires an incident selection for editing and permits resolution only for unresolved incidents', async () => {
@@ -327,7 +382,7 @@ describe('ManageDamageFlagsModal', () => {
 
 describe('BorrowerStandingBadge', () => {
   it('shows standing without displaying unsupported eligibility information', () => {
-    render(<BorrowerStandingBadge standing="Overdue" />)
+    render(<BorrowerStandingBadge standing="overdue" />)
     expect(screen.getByText('Overdue')).toBeTruthy()
     expect(screen.queryByText(/eligib/i)).toBeNull()
   })
@@ -358,7 +413,7 @@ describe('RecordDamageFlagModal', () => {
     expect(dialog?.className).toContain('overflow-hidden')
     expect(body?.className).toContain('overflow-y-auto')
     expect(actions?.className).toContain('shrink-0')
-    expect(dialog?.parentElement?.className).toContain('backdrop-blur-[2px]')
+    expect(dialog?.parentElement?.className).not.toContain('backdrop-blur')
     expect(dialog?.querySelector('button[aria-label="Close record damage flag"] svg path')?.getAttribute('d'))
       .toBe('M18 6L6 18M6 6l12 12')
     expect(actions?.className).toContain('bg-[#fafbfc]')

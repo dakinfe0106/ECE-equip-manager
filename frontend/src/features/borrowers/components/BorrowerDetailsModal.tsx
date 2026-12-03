@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
 import { useState, useRef, type MouseEvent, type FormEvent } from 'react'
-import Badge from '../../../components/ui/Badge'
+import type { CertificationOption } from '../../assets/api'
+import type { BorrowerUpdateInput } from '../api'
+import { BorrowerRequestError } from '../api'
 import useModalAccessibility from '../hooks/useModalAccessibility'
 import type { BorrowerDetailsLoadState, BorrowerDetailsViewModel } from '../types'
-import BorrowerDamageWarningBadge from './BorrowerDamageWarningBadge'
+import BorrowerStandingBadge from './BorrowerStandingBadge'
+import CertificationPicker from './CertificationPicker'
 
 interface BorrowerDetailsModalProps {
   borrower: BorrowerDetailsViewModel
@@ -14,7 +17,10 @@ interface BorrowerDetailsModalProps {
   detailsLoadState?: BorrowerDetailsLoadState
   onRetryDetails?: () => void
   restoreFocusOnUnmount?: boolean
-  onSave?: (updatedData: { first_name: string }) => Promise<void> | void
+  certificationOptions?: CertificationOption[]
+  certificationOptionsError?: string
+  onRetryCertificationOptions?: () => void
+  onSave?: (updatedData: BorrowerUpdateInput) => Promise<void> | void
 }
 
 export default function BorrowerDetailsModal({
@@ -25,22 +31,39 @@ export default function BorrowerDetailsModal({
   detailsLoadState,
   onRetryDetails,
   restoreFocusOnUnmount = true,
+  certificationOptions,
+  certificationOptionsError,
+  onRetryCertificationOptions,
   onSave,
 }: BorrowerDetailsModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null)
 
   useModalAccessibility(dialogRef, onClose, restoreFocusOnUnmount)
 
-  const initialFirstName = borrower.borrower_name.split(' ')[0] || borrower.borrower_name
-  const lastName = borrower.borrower_name.split(' ').slice(1).join(' ')
-
-  const [firstName, setFirstName] = useState(initialFirstName)
+  const initialBorrowerName = borrower.borrower_name
+  const [borrowerName, setBorrowerName] = useState(initialBorrowerName)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
-  const currentFullName = [firstName.trim(), lastName].filter(Boolean).join(' ')
-  const hasChanges = firstName.trim() !== initialFirstName
+  const savedIds = (borrower.certifications ?? []).map((item) => item.certification_id)
+  const [pickedIds, setPickedIds] = useState<number[] | null>(null)
+  const certificationIds = pickedIds ?? savedIds
+  const certificationsChanged = pickedIds !== null
+    && (pickedIds.length !== savedIds.length
+      || pickedIds.some((id) => !savedIds.includes(id)))
+
+  const toggleCertification = (id: number) => {
+    setSuccessMessage(null)
+    setPickedIds(
+      certificationIds.includes(id)
+        ? certificationIds.filter((current) => current !== id)
+        : [...certificationIds, id],
+    )
+  }
+
+
+  const hasChanges = borrowerName.trim() !== initialBorrowerName || certificationsChanged
 
   const closeOnBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose()
@@ -48,13 +71,13 @@ export default function BorrowerDetailsModal({
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault()
-    const trimmed = firstName.trim()
+    const trimmed = borrowerName.trim()
     if (!trimmed) {
-      setSaveError('Enter a first name.')
+      setSaveError('Enter a borrower name.')
       return
     }
     if (trimmed.length > 255) {
-      setSaveError('First name must be 255 characters or fewer.')
+      setSaveError('Borrower name must be 255 characters or fewer.')
       return
     }
 
@@ -64,11 +87,20 @@ export default function BorrowerDetailsModal({
 
     try {
       if (onSave) {
-        await onSave({ first_name: trimmed })
+        await onSave({
+          display_name: trimmed,
+          ...(certificationsChanged ? { certification_ids: certificationIds } : {}),
+        })
+        setPickedIds(null)
       }
       setSuccessMessage('Borrower updated successfully.')
     } catch (err: unknown) {
-      if (err instanceof Error && err.message) {
+      if (err instanceof BorrowerRequestError) {
+        const messages = Object.values(err.fieldErrors ?? {})
+          .flatMap((value) => Array.isArray(value) ? value : [value])
+          .join(' ')
+        setSaveError(messages || `Could not save borrower (error ${err.status}).`)
+      } else if (err instanceof Error && err.message) {
         setSaveError(err.message)
       } else {
         setSaveError('Could not save borrower changes.')
@@ -83,7 +115,7 @@ export default function BorrowerDetailsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"
       onMouseDown={closeOnBackdropClick}
     >
       <section
@@ -110,7 +142,7 @@ export default function BorrowerDetailsModal({
               id="borrower-details-title"
               className="m-0 text-[14px] font-[650] tracking-[-0.01em] text-[#202a38]"
             >
-              {currentFullName}
+              {borrowerName.trim() || borrower.borrower_name}
             </h2>
           </div>
           <button
@@ -173,21 +205,6 @@ export default function BorrowerDetailsModal({
                 )}
               </div>
             )}
-            <div className="mb-5 flex items-center gap-[9px] text-[10px] text-muted" aria-label="Borrower standing">
-              <span>Standing · System controlled</span>
-              {borrower.standing ? (
-                <Badge
-                  tone={borrower.standing === 'Good' ? 'success' : 'danger'}
-                >
-                  {borrower.standing}
-                </Badge>
-              ) : (
-                <span className="rounded-full bg-neutral-soft px-[7px] py-1 text-[9px] font-[650] text-neutral">
-                  Standing unavailable
-                </span>
-              )}
-            </div>
-
             <dl className="grid grid-cols-1 gap-x-[15px] gap-y-[15px] sm:grid-cols-2">
               <div className="min-w-0">
                 <dt className="mb-[6px] text-[10px] font-[650] text-body">UNB ID · Read only</dt>
@@ -196,131 +213,78 @@ export default function BorrowerDetailsModal({
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">Standing · System controlled</dt>
-                <dd className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[12px] text-muted">
-                  {borrower.standing ?? 'Standing unavailable'}
+                <dt className="mb-[6px] text-[10px] font-[650] text-body">Standing · System calculated</dt>
+                <dd className="m-0">
+                  <BorrowerStandingBadge standing={borrower.standing} />
                 </dd>
               </div>
 
               <div className="min-w-0">
-                <label htmlFor="borrower-first-name" className="mb-[6px] block text-[10px] font-[650] text-body">
-                  First name *
+                <label htmlFor="borrower-display-name" className="mb-[6px] block text-[10px] font-[650] text-body">
+                  Borrower Name *
                 </label>
                 <input
-                  id="borrower-first-name"
+                  id="borrower-display-name"
                   type="text"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
+                  value={borrowerName}
+                  onChange={(e) => setBorrowerName(e.target.value)}
                   maxLength={255}
                   required
                   className="w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:shadow-[0_0_0_3px_var(--color-primary-soft)]"
                 />
               </div>
 
-              <div className="min-w-0">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">Last name · Read only</dt>
-                <dd className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[12px] text-muted">
-                  {lastName || '—'}
-                </dd>
-              </div>
-
-              <div className="min-w-0">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">Certifications</dt>
+              <div className="min-w-0 sm:col-span-2">
+                <dt id="borrower-certifications-label" className="mb-[6px] text-[10px] font-[650] text-body">
+                  Certifications
+                </dt>
                 <dd className="m-0">
                   {borrower.certifications === undefined ? (
                     <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
                       Certification information unavailable.
                     </p>
-                  ) : borrower.certifications.length === 0 ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      No certifications recorded.
-                    </p>
                   ) : (
-                    <div className="rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
-                      {borrower.certifications.join(', ')}
-                    </div>
+                    <CertificationPicker
+                      labelId="borrower-certifications-label"
+                      options={certificationOptions}
+                      error={certificationOptionsError}
+                      selectedIds={certificationIds}
+                      onToggle={toggleCertification}
+                      onRetry={onRetryCertificationOptions}
+                      disabled={isSaving}
+                      fallback={(
+                        <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
+                          {borrower.certifications.length === 0
+                            ? 'No certifications recorded.'
+                            : borrower.certifications.map((item) => item.name).join(', ')}
+                        </p>
+                      )}
+                    />
                   )}
                 </dd>
               </div>
 
               <div className="min-w-0">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">Eligibility Status *</dt>
-                <dd className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[12px] text-muted">
-                  Eligible information unavailable.
+                <dt className="mb-[6px] text-[10px] font-[650] text-body">Eligibility Status · Provisional</dt>
+                <dd className="m-0">
+                  {borrower.eligibility_status ? (
+                    <BorrowerStandingBadge eligibilityStatus={borrower.eligibility_status} />
+                  ) : (
+                    <span className="text-[11px] text-muted">Eligibility status unavailable.</span>
+                  )}
+                  <p className="mt-1 mb-0 text-[10px] text-muted">
+                    Eligibility is provisional. Certifications are not yet verified.
+                  </p>
                 </dd>
               </div>
 
               <div className="min-w-0">
                 <dt className="mb-[6px] text-[10px] font-[650] text-body">Active loans · Read only</dt>
                 <dd className="m-0">
-                  {borrower.active_loans === undefined ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      Active loan information unavailable.
-                    </p>
-                  ) : borrower.active_loans.length === 0 ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      No active loans.
-                    </p>
+                  {borrower.active_loans_count === undefined ? (
+                    <span className="text-[11px] text-muted">Active loan count unavailable.</span>
                   ) : (
-                    <ul className="m-0 list-none space-y-2 rounded-lg border border-input bg-page p-[11px]">
-                      {borrower.active_loans.map((loan) => (
-                        <li key={loan.loan_id}>
-                          <p className="m-0 text-[11px] font-semibold text-heading">
-                            {loan.equipment_name}
-                          </p>
-                          {loan.asset_identifier && (
-                            <p className="mt-1 font-mono text-[10px] text-muted">
-                              {loan.asset_identifier}
-                            </p>
-                          )}
-                          {loan.checkout_date && (
-                            <p className="mt-1 text-[10px] text-muted">
-                              Checkout date: <span className="text-body">{loan.checkout_date}</span>
-                            </p>
-                          )}
-                          {loan.expected_return_date && (
-                            <p className="mt-1 text-[10px] text-muted">
-                              Expected return: <span className="text-body">{loan.expected_return_date}</span>
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </dd>
-              </div>
-
-              <div className="min-w-0">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">Overdue equipment · Read only</dt>
-                <dd className="m-0">
-                  {borrower.overdue_equipment === undefined ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      Overdue equipment information unavailable.
-                    </p>
-                  ) : borrower.overdue_equipment.length === 0 ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      No overdue equipment.
-                    </p>
-                  ) : (
-                    <ul className="m-0 list-none space-y-2 rounded-lg border border-danger/20 bg-danger-soft p-[11px]">
-                      {borrower.overdue_equipment.map((equipment, index) => (
-                        <li key={`${equipment.asset_identifier ?? equipment.equipment_name}-${index}`}>
-                          <p className="m-0 text-[11px] font-semibold text-heading">
-                            {equipment.equipment_name}
-                          </p>
-                          {equipment.asset_identifier && (
-                            <p className="mt-1 font-mono text-[10px] text-muted">
-                              {equipment.asset_identifier}
-                            </p>
-                          )}
-                          {equipment.expected_return_date && (
-                            <p className="mt-1 text-[10px] text-muted">
-                              Expected return: <span className="text-body">{equipment.expected_return_date}</span>
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                    <span className="text-[12px] text-body">{borrower.active_loans_count}</span>
                   )}
                 </dd>
               </div>
@@ -335,40 +299,11 @@ export default function BorrowerDetailsModal({
                       Damage incident count unavailable.
                     </p>
                   ) : (
-                    <div className="space-y-2 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
+                    <div className="rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
                       <p className="m-0">
                         {borrower.unresolved_damage_flag_count}
                         {' '}
                         {borrower.unresolved_damage_flag_count === 1 ? 'unresolved incident' : 'unresolved incidents'}
-                      </p>
-                      <BorrowerDamageWarningBadge warningLevel={borrower.damage_warning_level} />
-                      {borrower.damage_eligible !== undefined && (
-                        <p className="m-0 text-[10px] text-muted">
-                          Damage-based checkout status:{' '}
-                          {borrower.damage_eligible ? 'Eligible' : 'Ineligible'}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </dd>
-              </div>
-
-              <div className="min-w-0 sm:col-span-2">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">
-                  Legacy negligent damage indicator · Read only
-                </dt>
-                <dd className="m-0">
-                  {borrower.negligent_damage_flag === undefined ? (
-                    <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
-                      Legacy indicator unavailable.
-                    </p>
-                  ) : (
-                    <div className="rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-body">
-                      <p className="m-0">
-                        {borrower.negligent_damage_flag ? 'Flag recorded' : 'No flag recorded'}
-                      </p>
-                      <p className="mb-0 mt-1 text-[10px] text-muted">
-                        This stored indicator is separate from incident history and does not affect warning calculations.
                       </p>
                     </div>
                   )}
@@ -388,7 +323,7 @@ export default function BorrowerDetailsModal({
             </button>
             {!onViewBorrowingRecords && (
               <p id="borrowing-records-unavailable" className="mt-2 text-[10px] text-muted">
-                Borrowing records are unavailable until the Lending page is implemented.
+                Borrowing record navigation is unavailable.
               </p>
             )}
           </div>
