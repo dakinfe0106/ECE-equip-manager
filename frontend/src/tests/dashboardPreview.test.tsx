@@ -73,9 +73,9 @@ describe('Dashboard inventory', () => {
 
     for (const [label, count, path] of [
       ['Total Assets', 425, '/assets'],
-      ['Available Assets', 310, '/assets'],
-      ['Assets On Loan', 75, '/loans'],
-      ['Under Maintenance', 40, '/maintenance'],
+      ['Available Assets', 310, '/assets?status=Available'],
+      ['Assets On Loan', 75, '/loans?status=on_loan'],
+      ['Under Maintenance', 40, '/maintenance?status=in_progress'],
     ] as const) {
       expect(card(label).getByText(String(count))).toBeTruthy()
       expect(card(label).getByRole('link').getAttribute('href')).toBe(path)
@@ -188,7 +188,7 @@ describe('Dashboard lending', () => {
     })
     renderDashboard(role)
     expect(await card('Overdue Loans').findByText('2')).toBeTruthy()
-    expect(card('Overdue Loans').getByRole('link').getAttribute('href')).toBe('/loans')
+    expect(card('Overdue Loans').getByRole('link').getAttribute('href')).toBe('/loans?status=overdue')
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/loans/?status=overdue'), { credentials: 'include' })
 
     const upcoming = within(screen.getByRole('region', { name: 'Upcoming returns' }))

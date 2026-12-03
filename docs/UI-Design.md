@@ -42,7 +42,7 @@ The sidebar has a **Workspace** group and, for Technicians, a **Technician manag
 
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
 - Borrower search matches name, imported username, or UNB ID. The compact toolbar keeps search and Filters together on desktop. Filters opens a right-aligned popover with Eligibility Status, Standing, and Active Loans; its options remain drafts until Apply Filters is clicked. Applying filters submits them with the current search and returns to page one. Reset clears and applies all filters while retaining the search text and applied search. Closing without applying (close button, outside click, or Escape) discards draft filter changes. The button displays the number of applied filters. The popover remains within the viewport on small screens and is not clipped by the results panel; focus moves into it when opened and returns to the Filters button when dismissed with Escape or its close/apply controls. The backend filters before pagination. Borrower eligibility is explicitly provisional under currently implemented annual-authorization, overdue-loan, and reviewed-damage rules; it does not verify or imply equipment certifications. The prototype's sample eligibility/certification values are synthetic; the implemented borrower details use backend status values and do not display unprovided certification or loan details.
-- Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
+- Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
 In-progress pages: Technician Accounts displays “This page is still in progress” until its separately tracked implementation is integrated. Settings, profile, and password operations are enforced by Django as well as frontend route guards.
 Sidebar: The desktop sidebar follows the prototype at 248px, with Workspace links, a Technician management group for Technicians, and the signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
@@ -130,6 +130,16 @@ The category and equipment-type source components are retained but no longer rou
 - **Notifications:** the approved header includes a disabled bell labelled "Notifications (coming soon)". Notification behavior is not designed yet; there is no unread indicator or notification API integration.
 - **Dashboard inventory:** Four summary cards and the availability chart use active inventory totals from `/api/dashboard/`. Available, On Loan, and Maintenance reconcile to the active total. The dashboard refreshes on entry, offers Retry after a failed inventory request, and shows an empty chart state for zero assets.
 - **Lending previews:** Technicians and Administrators see the overdue loan count, up to four active returns due today through seven days from today, and the four most recent loan records. Lending loading and unavailable states are independent of inventory. Cards link to the existing Assets, Lending, and Maintenance pages where the user's role allows access.
+
+| Dashboard card | Destination |
+| --- | --- |
+| Total Assets | `/assets` |
+| Available Assets | `/assets?status=Available` |
+| Assets On Loan | `/loans?status=on_loan` |
+| Overdue Loans | `/loans?status=overdue` |
+| Under Maintenance | `/maintenance?status=in_progress` |
+
+The destination's status control reflects the URL on entry, refresh, and browser history navigation. Changing or clearing the status updates the URL and resets pagination. Lending's Active filter includes all open loans, including overdue loans, and combines with the borrower-specific filter. The Under Maintenance card counts assets in that inventory status. Its destination shows open maintenance records, so a damaged return can count on the dashboard before its maintenance record is created.
 
 ## 6. Labels and badges
 

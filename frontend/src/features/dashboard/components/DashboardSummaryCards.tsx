@@ -9,9 +9,9 @@ interface DashboardSummaryCardsProps {
 
 const cards = [
   { key: 'total_assets', label: 'Total Assets', path: '/assets', tone: 'bg-primary-soft text-primary', icon: 'M7 3h10v18H7z M10 7h4 M10 11h4' },
-  { key: 'available_assets', label: 'Available Assets', path: '/assets', tone: 'bg-success-soft text-success', icon: 'M7 3h10v18H7z M10 7h4 M10 11h4' },
-  { key: 'on_loan_assets', label: 'Assets On Loan', path: '/loans', tone: 'bg-violet-soft text-violet', icon: 'M3 8h18l-4-5H7z M5 12v9 M19 12v9 M2 21h20' },
-  { key: 'under_maintenance_assets', label: 'Under Maintenance', path: '/maintenance', tone: 'bg-warning-soft text-warning', icon: 'm14.5 6.5-2 2 3 3 2-2a4 4 0 0 1-5 5L7 20l-3-3 5.5-5.5a4 4 0 0 1 5-5Z' },
+  { key: 'available_assets', label: 'Available Assets', path: '/assets', status: 'Available', tone: 'bg-success-soft text-success', icon: 'M7 3h10v18H7z M10 7h4 M10 11h4' },
+  { key: 'on_loan_assets', label: 'Assets On Loan', path: '/loans', status: 'on_loan', tone: 'bg-violet-soft text-violet', icon: 'M3 8h18l-4-5H7z M5 12v9 M19 12v9 M2 21h20' },
+  { key: 'under_maintenance_assets', label: 'Under Maintenance', path: '/maintenance', status: 'in_progress', tone: 'bg-warning-soft text-warning', icon: 'm14.5 6.5-2 2 3 3 2-2a4 4 0 0 1-5 5L7 20l-3-3 5.5-5.5a4 4 0 0 1 5-5Z' },
 ] as const
 
 export default function DashboardSummaryCards({ summary, canViewMaintenance = false, overdueCount }: DashboardSummaryCardsProps) {
@@ -30,7 +30,7 @@ export default function DashboardSummaryCards({ summary, canViewMaintenance = fa
             {(card.path === '/assets'
               || (card.path === '/loans' && showLendingPreview)
               || (card.path === '/maintenance' && canViewMaintenance)) && (
-              <Link to={card.path} className="mt-auto pt-2 text-[10px] text-subtle hover:text-primary">View detailed records <span aria-hidden="true">→</span></Link>
+              <Link to={'status' in card ? card.path + '?status=' + card.status : card.path} className="mt-auto pt-2 text-[10px] text-subtle hover:text-primary">View detailed records <span aria-hidden="true">→</span></Link>
             )}
           </div>
         </article>
@@ -43,7 +43,7 @@ export default function DashboardSummaryCards({ summary, canViewMaintenance = fa
           <div className="min-w-0 flex-1">
             <p className="min-h-[30px] text-[11px] leading-[15px] font-semibold text-muted">Overdue Loans</p>
             <strong className={`mt-0.5 block ${typeof overdueCount === 'number' ? 'text-[24px]' : 'text-xs'} leading-[1.05] font-bold text-heading`}>{overdueCount}</strong>
-            <Link to="/loans" className="mt-2 block text-[10px] text-subtle hover:text-primary">View detailed records <span aria-hidden="true">→</span></Link>
+            <Link to="/loans?status=overdue" className="mt-2 block text-[10px] text-subtle hover:text-primary">View detailed records <span aria-hidden="true">→</span></Link>
           </div>
         </article>
       )}
