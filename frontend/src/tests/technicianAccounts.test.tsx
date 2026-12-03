@@ -77,10 +77,16 @@ describe('TechnicianAccountsPage', () => {
     const user = userEvent.setup()
     deactivateAccountMock.mockResolvedValue({ ...secondTechnician, is_active: false })
     render(withAuth(<TechnicianAccountsPage />))
-    const deactivateButtons = await screen.findAllByRole('button', { name: 'Deactivate' })
-    expect(deactivateButtons).toHaveLength(1)
-    expect(screen.getByText('Current account')).toBeTruthy()
-    await user.click(deactivateButtons[0])
+    // Open the selected technician's edit modal
+    await user.click(
+      await screen.findByRole('button', { name: 'Second Technician' }))
+    // Confirm the modal opened before looking for its actions
+    expect(await screen.findByRole('heading', {
+      name: 'Edit Technician',})).toBeTruthy()
+    const deactivateButton = await screen.findByRole('button', {
+      name: 'Deactivate account',})
+    expect(deactivateButton).toBeTruthy()
+    await user.click(deactivateButton)
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Deactivate account' }))
     await waitFor(() => expect(deactivateAccountMock).toHaveBeenCalledWith(2))

@@ -8,7 +8,6 @@ from rest_framework import serializers
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
-    # Passwords are opaque credentials: whitespace is significant.
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 
@@ -34,6 +33,24 @@ class TechnicianProfileSerializer(serializers.ModelSerializer):
             'last_name': {'required': False, 'allow_blank': True, 'max_length': 150},
             'email': {'required': False, 'allow_blank': True, 'max_length': 254},
         }
+
+
+class TechnicianAccountUpdateSerializer(serializers.ModelSerializer):
+    """Only the permitted profile fields can be changed by account managers."""
+
+    class Meta:
+        model = get_user_model()
+        fields = ('first_name', 'last_name', 'email')
+        extra_kwargs: ClassVar[dict[str, dict[str, object]]] = {
+            'first_name': {'required': False, 'allow_blank': False, 'max_length': 150},
+            'last_name': {'required': False, 'allow_blank': True, 'max_length': 150},
+            'email': {'required': False, 'allow_blank': True, 'max_length': 254},
+        }
+
+    def validate_email(self, value):
+        if value:
+            return serializers.EmailField(max_length=254).run_validation(value)
+        return value
 
 
 class PasswordChangeSerializer(serializers.Serializer):
