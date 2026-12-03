@@ -239,21 +239,83 @@ def test_profile_is_technician_only_and_only_updates_editable_fields(account):
 
 
 @pytest.mark.django_db
-def test_password_change_checks_current_password_and_keeps_session(account):
-    client = APIClient()
-    client.force_authenticate(account)
-    bad = client.post('/api/auth/password/change/', {
-        'current_password': 'wrong', 'new_password': 'Different-strong-password-42',
-        'confirm_password': 'Different-strong-password-42',
-    }, format='json')
-    assert bad.status_code == 400
-    good = client.post('/api/auth/password/change/', {
-        'current_password': ' synthetic password ', 'new_password': 'Different-strong-password-42',
-        'confirm_password': 'Different-strong-password-42',
-    }, format='json')
-    assert good.status_code == 200
+def test_password_change_validates_and_rotates_credentials_in_session(account):
+    client = APIClient(enforce_csrf_checks=True)
+    assert sign_in(client).status_code == 200
+
+    wrong_current = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': 'wrong',
+            'new_password': 'Different-strong-password-42',
+            'confirm_password': 'Different-strong-password-42',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert wrong_current.status_code == 400
+    assert 'current_password' in wrong_current.data
+
+    mismatched_confirm = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': ' synthetic password ',
+            'new_password': 'Different-strong-password-42',
+            'confirm_password': 'Mismatch-strong-password-42',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert mismatched_confirm.status_code == 400
+    assert 'confirm_password' in mismatched_confirm.data
+
+    weak_password = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': ' synthetic password ',
+            'new_password': '123',
+            'confirm_password': '123',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert weak_password.status_code == 400
+    assert 'new_password' in weak_password.data
+
+    changed = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': ' synthetic password ',
+            'new_password': 'Different-strong-password-42',
+            'confirm_password': 'Different-strong-password-42',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert changed.status_code == 200
+
     account.refresh_from_db()
     assert account.check_password('Different-strong-password-42')
+    assert client.get('/api/auth/me/').status_code == 200
+
+    # Sign out and verify the old password fails while the new password succeeds
+    assert client.post('/api/auth/logout/', **csrf_headers(client)).status_code == 204
+
+    old_login = client.post(
+        '/api/auth/login/',
+        {'username': 'shoptech', 'password': ' synthetic password '},
+        format='json',
+        **csrf_headers(client),
+    )
+    assert old_login.status_code == 400
+
+    new_login = client.post(
+        '/api/auth/login/',
+        {'username': 'shoptech', 'password': 'Different-strong-password-42'},
+        format='json',
+        **csrf_headers(client),
+    )
+    assert new_login.status_code == 200
 
 
 @pytest.mark.django_db
@@ -399,6 +461,7 @@ def test_password_reset_email_is_generic_and_link_is_one_time(account, settings,
         'confirm_password': 'Yet-another-strong-password-50',
     }, format='json')
     assert replay.status_code == 400
+
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(('invalid_payload', 'expected_field'), [
