@@ -240,12 +240,23 @@ export default function MaintenancePage() {
                 <th className="px-4 py-3 font-semibold">Start Date</th>
                 <th className="px-4 py-3 font-semibold">Completed</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold"><span className="sr-only">Details</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-divider">
               {records.map((record) => (
-                <tr key={record.maintenance_id} className="hover:bg-page/70">
+                <tr
+                  key={record.maintenance_id}
+                  className="cursor-pointer hover:bg-page/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                  tabIndex={0}
+                  aria-label={`Open maintenance details for ${record.asset.asset_identifier}`}
+                  onClick={() => openDetails(record)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      openDetails(record)
+                    }
+                  }}
+                >
                   <td className="px-4 py-3 font-mono font-semibold text-heading">
                     {record.asset.asset_identifier}
                   </td>
@@ -266,20 +277,11 @@ export default function MaintenancePage() {
                       {record.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
-                    <button
-                      className="font-semibold text-primary hover:underline"
-                      type="button"
-                      onClick={() => openDetails(record)}
-                    >
-                      View
-                    </button>
-                  </td>
                 </tr>
               ))}
               {!isLoading && !errorMessage && records.length === 0 && (
                 <tr>
-                  <td className="px-4 py-10 text-center text-muted" colSpan={9}>
+                  <td className="px-4 py-10 text-center text-muted" colSpan={8}>
                     {filters.asset_identifier || filters.status !== 'all'
                     || filters.maintenance_type || filters.priority
                       ? 'No maintenance records match these filters.'

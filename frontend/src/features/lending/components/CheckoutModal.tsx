@@ -17,10 +17,11 @@ import {
 import useModalAccessibility from '../../borrowers/hooks/useModalAccessibility'
 import {
   createLoan,
+  fetchLoans,
   LoanCheckoutError,
   type LoanCheckoutInput,
 } from '../api'
-import type { LoanRecord } from '../types'
+import { defaultLoanFilters, type LoanRecord } from '../types'
 import BorrowerDamageWarningBadge from '../../borrowers/components/BorrowerDamageWarningBadge'
 interface CheckoutModalProps {
   onClose: () => void
@@ -56,13 +57,49 @@ export default function CheckoutModal({
   const [borrowerDetails, setBorrowerDetails] =
     useState<BorrowerDetailsRecord | null>(null)
   const [borrowerDetailsLoading, setBorrowerDetailsLoading] = useState(false)
+  const [overdueBorrowerIds, setOverdueBorrowerIds] = useState<number[]>([])
+  const [overdueLoading, setOverdueLoading] = useState(true)
+  const [overdueError, setOverdueError] = useState('')
   const [borrowerDetailsError, setBorrowerDetailsError] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [expectedReturnDate, setExpectedReturnDate] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
+
+  useEffect(() => {
+    let isCurrent = true
+
+    fetchLoans({
+      ...defaultLoanFilters,
+      loanState: 'overdue',
+    })
+      .then((loans) => {
+        if (!isCurrent) return
+
+        setOverdueBorrowerIds([
+          ...new Set(loans.map((loan) => loan.borrower_id)),
+        ])
+        setOverdueError('')
+      })
+      .catch(() => {
+        if (!isCurrent) return
+
+        setOverdueError('Could not verify overdue borrowing status.')
+      })
+      .finally(() => {
+        if (isCurrent) setOverdueLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
   const today = getLocalToday()
+  const hasOverdueLoans =
+    selectedBorrower !== null &&
+    overdueBorrowerIds.includes(selectedBorrower.borrower_id)
   const selectedAsset =
     assets.find((asset) => asset.asset_id === Number(selectedAssetId)) ?? null
   const requiredCertifications =
@@ -201,6 +238,19 @@ export default function CheckoutModal({
       )
       return
     }
+    if (overdueLoading || overdueError) {
+      setErrorMessage(
+        'Could not verify overdue borrowing status. Please try again later.',
+      )
+      return
+    }
+
+    if (hasOverdueLoans) {
+      setErrorMessage(
+        'This borrower has overdue equipment and cannot check out another asset.',
+      )
+      return
+    }
     if (!expectedReturnDate) {
       setErrorMessage('Enter an expected return date.')
       return
@@ -221,7 +271,7 @@ export default function CheckoutModal({
           setErrorMessage(
             'Checkout permission was denied. Your session may have expired, or your account may not have the required role.',
           )
-        } else if (error.status === 404 || error.status === 405) {
+        } else if (error.status === 405) {
           setErrorMessage(
             'The checkout endpoint is not available on this backend version yet.',
           )
@@ -242,6 +292,9 @@ export default function CheckoutModal({
     Boolean(borrowerDetails?.damage_eligible) &&
     !borrowerDetailsLoading &&
     !borrowerDetailsError &&
+    !overdueLoading &&
+    !overdueError &&
+    !hasOverdueLoans &&
     Boolean(expectedReturnDate) &&
     !submitting
   return (
@@ -486,6 +539,24 @@ export default function CheckoutModal({
                         Unresolved reviewed damage incidents:{' '}
                         {borrowerDetails.unresolved_damage_flag_count}
                       </p>
+
+                      {overdueLoading && (
+                        <p role="status" className="mt-2 text-[10px] text-muted">
+                          Checking overdue equipment...
+                        </p>
+                      )}
+
+                      {overdueError && (
+                        <p role="alert" className="mt-2 text-[10px] text-danger">
+                          {overdueError}
+                        </p>
+                      )}
+
+                      {!overdueLoading && !overdueError && hasOverdueLoans && (
+                        <p role="alert" className="mt-2 text-[10px] font-semibold text-danger">
+                          Has overdue equipment. Checkout is not permitted until the overdue loan is resolved.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

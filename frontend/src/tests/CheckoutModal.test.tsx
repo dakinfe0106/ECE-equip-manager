@@ -106,6 +106,10 @@ const server = setupServer(
         HttpResponse.json(borrowerDetails),
     ),
 
+    http.get(`${apiBaseUrl}/loans/`, () =>
+        HttpResponse.json([]),
+    ),
+
     http.post(`${apiBaseUrl}/loans/`, () =>
         HttpResponse.json(createdLoan, { status: 201 }),
     ),
@@ -489,6 +493,208 @@ describe('CheckoutModal integration', () => {
             screen.queryByRole('option', {
                 name: /Ada Lovelace/,
             }),
+        ).toBeNull()
+    })
+
+    it('warns and blocks checkout when a borrower has overdue equipment', async () => {
+        server.use(
+            http.get(`${apiBaseUrl}/loans/`, () =>
+                HttpResponse.json([
+                    {
+                        ...createdLoan,
+                        loan_id: 99,
+                        status: 'overdue',
+                        expected_return_date: '2026-11-01',
+                    },
+                ]),
+            ),
+        )
+
+        const onSuccess = vi.fn()
+
+        render(
+            <CheckoutModal
+                onClose={vi.fn()}
+                onSuccess={onSuccess}
+            />,
+        )
+
+        await fillCheckoutForm()
+
+        expect(
+            await screen.findByText(/Has overdue equipment/i),
+        ).toBeTruthy()
+
+        expect(
+            screen.getByRole('button', {
+                name: 'Confirm Checkout',
+            }),
+        ).toHaveProperty('disabled', true)
+
+        expect(onSuccess).not.toHaveBeenCalled()
+    })
+
+    it('blocks checkout when overdue status cannot be verified', async () => {
+        server.use(
+            http.get(`${apiBaseUrl}/loans/`, () =>
+                HttpResponse.json(
+                    { detail: 'Server unavailable' },
+                    { status: 500 },
+                ),
+            ),
+        )
+
+        const onSuccess = vi.fn()
+
+        render(
+            <CheckoutModal
+                onClose={vi.fn()}
+                onSuccess={onSuccess}
+            />,
+        )
+
+        await fillCheckoutForm()
+
+        expect(
+            await screen.findByText(
+                'Could not verify overdue borrowing status.',
+            ),
+        ).toBeTruthy()
+
+        expect(
+            screen.getByRole('button', {
+                name: 'Confirm Checkout',
+            }),
+        ).toHaveProperty('disabled', true)
+
+        expect(onSuccess).not.toHaveBeenCalled()
+    })
+
+    it('paginates loan records and navigates between pages', async () => {
+        const loans = Array.from({ length: 15 }, (_, index) => ({
+            ...createdLoan,
+            loan_id: index + 1,
+            asset_id: index + 1,
+            asset_identifier: `ECE-${index + 1}`,
+            equipment_name: `Equipment ${index + 1}`,
+        }))
+
+        server.use(
+            http.get(`${apiBaseUrl}/loans/`, () =>
+                HttpResponse.json(loans),
+            ),
+        )
+
+        render(<LendingPage />)
+
+        expect(await screen.findByText('Equipment 1')).toBeTruthy()
+        expect(screen.getByText('Equipment 10')).toBeTruthy()
+        expect(screen.queryByText('Equipment 11')).toBeNull()
+
+        expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+
+        const user = userEvent.setup()
+
+        await user.click(
+            screen.getByRole('button', { name: 'Next' }),
+        )
+
+        expect(screen.getByText('Equipment 11')).toBeTruthy()
+        expect(screen.queryByText('Equipment 1')).toBeNull()
+        expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+
+        await user.click(
+            screen.getByRole('button', { name: 'Previous' }),
+        )
+
+        expect(screen.getByText('Equipment 1')).toBeTruthy()
+        expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+    })
+
+    it('resets pagination when searching for loans', async () => {
+        const loans = Array.from({ length: 15 }, (_, index) => ({
+            ...createdLoan,
+            loan_id: index + 1,
+            asset_id: index + 1,
+            equipment_name: `Equipment ${index + 1}`,
+        }))
+
+        server.use(
+            http.get(`${apiBaseUrl}/loans/`, ({ request }) => {
+                const search = new URL(request.url).searchParams.get('search')
+
+                const results = search
+                    ? loans.filter((loan) =>
+                        loan.equipment_name.toLowerCase().includes(search.toLowerCase()),
+                    )
+                    : loans
+
+                return HttpResponse.json(results)
+            }),
+        )
+
+        render(<LendingPage />)
+
+        expect(await screen.findByText('Page 1 of 2')).toBeTruthy()
+
+        const user = userEvent.setup()
+
+        await user.click(
+            screen.getByRole('button', { name: 'Next' }),
+        )
+
+        expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+
+        const searchInput = screen.getByRole('searchbox')
+
+        await user.type(searchInput, 'Equipment 3')
+
+        await waitFor(() => {
+            expect(screen.getByText('Equipment 3')).toBeTruthy()
+            expect(screen.queryByText('Page 2 of 2')).toBeNull()
+        })
+
+        expect(screen.queryByText('Equipment 11')).toBeNull()
+    })
+
+    it('retries loading loans after an API failure', async () => {
+        let requestCount = 0
+
+        server.use(
+            http.get(`${apiBaseUrl}/loans/`, () => {
+                requestCount += 1
+
+                if (requestCount === 1) {
+                    return HttpResponse.json(
+                        { detail: 'Server error' },
+                        { status: 500 },
+                    )
+                }
+
+                return HttpResponse.json([createdLoan])
+            }),
+        )
+
+        render(<LendingPage />)
+
+        expect(
+            await screen.findByText('Unable to load lending records'),
+        ).toBeTruthy()
+
+        const user = userEvent.setup()
+
+        await user.click(
+            screen.getByRole('button', { name: 'Retry' }),
+        )
+
+        expect(
+            await screen.findByText('Network Tester'),
+        ).toBeTruthy()
+
+        expect(requestCount).toBe(2)
+
+        expect(
+            screen.queryByText('Unable to load lending records'),
         ).toBeNull()
     })
 
