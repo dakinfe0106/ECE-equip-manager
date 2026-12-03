@@ -399,3 +399,27 @@ def test_password_reset_email_is_generic_and_link_is_one_time(account, settings,
         'confirm_password': 'Yet-another-strong-password-50',
     }, format='json')
     assert replay.status_code == 400
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('invalid_payload', 'expected_field'), [
+    ({'first_name': ''}, 'first_name'),
+    ({'first_name': '   '}, 'first_name'),
+    ({'email': 'not-an-email'}, 'email'),
+    ({'email': 'missing-domain@'}, 'email'),
+])
+def test_profile_rejects_blank_first_name_or_malformed_email_without_saving(
+    account, invalid_payload, expected_field,
+):
+    client = APIClient()
+    client.force_authenticate(account)
+
+    original_first_name = account.first_name
+    original_email = account.email
+
+    response = client.patch('/api/auth/profile/', invalid_payload, format='json')
+    assert response.status_code == 400
+    assert expected_field in response.data
+
+    account.refresh_from_db()
+    assert account.first_name == original_first_name
+    assert account.email == original_email
