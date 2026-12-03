@@ -258,17 +258,18 @@ Cross-app imports are allowed where ownership requires them. For example, `lendi
   ```python
   from django.db import models
   from django.db.models import Q
-  from django.db.models.functions import Lower, Trim
+  from django.db.models.functions import Trim
 
 
   class Category(models.Model):
       category_id = models.AutoField(primary_key=True)
       name = models.CharField(max_length=255)
+      name_key = models.CharField(max_length=255, default='', editable=False)
       is_deleted = models.BooleanField(default=False)
 
       class Meta:
           constraints = [
-              models.UniqueConstraint(Lower('name'), name='inventory_category_name_ci_unique'),
+              models.UniqueConstraint(fields=('name_key',), name='inventory_category_name_key_unique'),
               models.CheckConstraint(
                   condition=Q(name=Trim('name')) & ~Q(name=''),
                   name='inventory_category_name_trimmed_nonempty',
@@ -277,9 +278,11 @@ Cross-app imports are allowed where ownership requires them. For example, `lendi
   ```
 
   - Every required string gets the trimmed, nonempty `CheckConstraint`. Optional strings that default to `""` do not.
-  - Case-insensitive names use `UniqueConstraint(Lower('name'), ...)`. For `EquipmentType`, scope it to the category: `UniqueConstraint(Lower('name'), 'category', name=...)`.
+  - Category and EquipmentType names are unique by `name_key`, set in `save()` from `name_key()` in `equipmanager/text.py`. For `EquipmentType`, scope it to the category: `UniqueConstraint(fields=('category', 'name_key'), ...)`. Their `clean()` and the create serializers report the existing record by name.
+  - Other case-insensitive values, such as asset IDs, use `UniqueConstraint(Lower(<column>), ...)`.
   - Do not add a condition to these unique constraints. Soft-deleted rows keep their names reserved.
   - Store the value with the case the user entered. Do not lowercase it.
+  - Change Category and EquipmentType names through `save()` so `name_key` stays in step; do not use `QuerySet.update(name=...)` or `bulk_create` without `name_key`.
 
 ### Views
 
@@ -312,8 +315,9 @@ _Proposed_ resource paths, derived from `database.md` tables:
 - Use a separate small serializer for an action's input, for example `LoanReturnSerializer` with `return_condition` and `actual_return_date`.
 - DRF `CharField` trims whitespace and rejects blank values by default. Keep both defaults for required strings (see [Models](#models)).
 - Check uniqueness in the serializer against **all** rows, including soft-deleted ones, using the scope `database.md` defines for each field:
-  - `Category.name` and `Certification.name`: `name__iexact` across the whole table.
-  - `EquipmentType.name`: `name__iexact` within the same category only. The same type name may exist in another category.
+  - `Category.name`: `Category.find_conflict(name)`, which matches by name key across the whole table.
+  - `EquipmentType.name`: `EquipmentType.find_conflict(category_id, name)`, within the same category only. The same type name may exist in another category.
+  - `Certification.name`: `name__iexact` across the whole table.
   - `Asset.asset_identifier`: `asset_identifier__iexact` across the whole table.
 - Keep the database constraint as the final guard. Two concurrent requests can both pass the serializer check, so any view that saves directly (including generic CRUD views) must wrap the save in `transaction.atomic()`, catch `IntegrityError` from that unique constraint, and raise a DRF `ValidationError` so the race returns `400`, not `500`.
 
