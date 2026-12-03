@@ -21,6 +21,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+import { MemoryRouter } from 'react-router'
 
 import { apiBaseUrl } from '../api'
 import CheckoutModal from '../features/lending/components/CheckoutModal'
@@ -159,6 +160,43 @@ async function fillCheckoutForm() {
 }
 
 describe('CheckoutModal integration', () => {
+    it('uses the saved display name in borrower suggestions and selection', async () => {
+        server.use(
+            http.get(`${apiBaseUrl}/borrowers/`, () =>
+                HttpResponse.json({
+                    count: 1,
+                    next: null,
+                    previous: null,
+                    results: [{
+                        ...borrower,
+                        display_name: 'Ada Byron Lovelace',
+                    }],
+                }),
+            ),
+        )
+
+        render(
+            <CheckoutModal
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+        const user = userEvent.setup()
+        const borrowerInput = screen.getByRole('combobox', {
+            name: 'Borrower *',
+        })
+        await user.click(borrowerInput)
+        await user.click(
+            await screen.findByRole('option', {
+                name: /Ada Byron Lovelace/,
+            }),
+        )
+
+        expect((borrowerInput as HTMLInputElement).value).toBe(
+            'Ada Byron Lovelace · UNB-005',
+        )
+    })
+
     it('shows only available assets in the dropdown', async () => {
         render(
             <CheckoutModal
@@ -315,7 +353,11 @@ describe('CheckoutModal integration', () => {
             }),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(
             await screen.findByText('No loans found.'),
@@ -543,7 +585,11 @@ describe('CheckoutModal integration', () => {
             ),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(await screen.findByText('Equipment 1')).toBeTruthy()
         expect(screen.getByText('Equipment 10')).toBeTruthy()
@@ -591,7 +637,11 @@ describe('CheckoutModal integration', () => {
             }),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(await screen.findByText('Page 1 of 2')).toBeTruthy()
 
@@ -633,7 +683,11 @@ describe('CheckoutModal integration', () => {
             }),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(
             await screen.findByText('Unable to load lending records'),

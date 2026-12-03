@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from inventory.models import Asset, Category, EquipmentType
 from lending.models import Borrower, DamageFlag, DamageFlagEditAudit
+from lending.serializers import DamageFlagSerializer
 
 
 @pytest.fixture
@@ -95,6 +96,12 @@ def test_damage_flag_list_returns_history_and_backend_summary(
     assert response.data["results"][0]["reviewed"] is True
     assert response.data["results"][0]["borrower_id"] == borrower.borrower_id
     assert response.data["results"][0]["equipment_id"] == damage_flag_asset.asset_id
+    resolved_row = next(
+        row for row in response.data["results"]
+        if row["damage_flag_id"] == resolved.damage_flag_id
+    )
+    assert resolved_row["resolved_by"] == reviewer.username
+    assert resolved_row["resolved_by_display_name"] == reviewer.username
 
 
 def test_record_requires_review_and_uses_authenticated_reviewer(
@@ -253,6 +260,8 @@ def test_edit_preserves_resolved_status_and_does_not_change_warning_count(
     assert flag.status == DamageFlag.Status.RESOLVED
     assert flag.resolved_by == technician
     assert flag.resolved_at is not None
+    assert response.data["damage_flag"]["resolved_by"] == technician.username
+    assert response.data["damage_flag"]["resolved_by_display_name"] == technician.username
     assert response.data["summary"]["unresolved_count"] == 0
     assert response.data["summary"]["damage_eligible"] is True
 
@@ -324,6 +333,8 @@ def test_resolve_requires_reason_and_keeps_history(
     assert flag.resolved_by == technician
     assert flag.resolved_at is not None
     assert flag.resolution_reason == "Corrected after review."
+    assert response.data["damage_flag"]["resolved_by"] == technician.username
+    assert response.data["damage_flag"]["resolved_by_display_name"] == technician.username
     assert response.data["summary"] == {
         "unresolved_count": 0,
         "warning_level": "no_warning",
@@ -337,6 +348,102 @@ def test_resolve_requires_reason_and_keeps_history(
     )
     assert repeated.status_code == 400
     assert DamageFlag.objects.count() == 1
+
+
+def test_resolution_response_uses_staff_full_name_when_available(
+    damage_flag_client, damage_flag_asset
+):
+    borrower = create_borrower()
+    technician = get_user_model().objects.get(username="damage-tech")
+    technician.first_name = "Taylor"
+    technician.last_name = "Technician"
+    technician.save(update_fields=("first_name", "last_name"))
+    damage_flag_client.force_authenticate(user=technician)
+    flag = create_flag(borrower=borrower, asset=damage_flag_asset, reviewer=technician)
+
+    response = damage_flag_client.post(
+        f"/api/borrowers/{borrower.borrower_id}/damage-flags/{flag.damage_flag_id}/",
+        {"resolution_reason": "Reviewed and closed."},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    assert response.data["damage_flag"]["resolved_by"] == technician.username
+    assert response.data["damage_flag"]["resolved_by_display_name"] == "Taylor Technician"
+
+
+def test_administrator_is_recorded_as_resolver(damage_flag_asset):
+    admin = get_user_model().objects.create_user(
+        username="damage-admin",
+        first_name="Alex",
+        last_name="Administrator",
+        role="ADMINISTRATOR",
+    )
+    borrower = create_borrower()
+    reviewer = get_user_model().objects.create_user(
+        username="damage-reviewer",
+        role="TECHNICIAN",
+    )
+    flag = create_flag(borrower=borrower, asset=damage_flag_asset, reviewer=reviewer)
+    client = APIClient()
+    client.force_authenticate(user=admin)
+
+    response = client.post(
+        f"/api/borrowers/{borrower.borrower_id}/damage-flags/{flag.damage_flag_id}/",
+        {"resolution_reason": "Closed by administrator."},
+        format="json",
+    )
+
+    flag.refresh_from_db()
+    assert response.status_code == 200
+    assert flag.resolved_by == admin
+    assert response.data["damage_flag"]["resolved_by"] == admin.username
+    assert response.data["damage_flag"]["resolved_by_display_name"] == "Alex Administrator"
+
+
+def test_resolution_rejects_client_supplied_resolver(damage_flag_client, damage_flag_asset):
+    borrower = create_borrower()
+    technician = get_user_model().objects.get(username="damage-tech")
+    other_user = get_user_model().objects.create_user(
+        username="other-technician",
+        role="TECHNICIAN",
+    )
+    flag = create_flag(borrower=borrower, asset=damage_flag_asset, reviewer=technician)
+
+    response = damage_flag_client.post(
+        f"/api/borrowers/{borrower.borrower_id}/damage-flags/{flag.damage_flag_id}/",
+        {
+            "resolution_reason": "Reviewed and closed.",
+            "resolved_by": other_user.pk,
+        },
+        format="json",
+    )
+
+    flag.refresh_from_db()
+    assert response.status_code == 400
+    assert "resolved_by" in response.data
+    assert flag.status == DamageFlag.Status.UNRESOLVED
+    assert flag.resolved_by is None
+
+
+def test_serializer_handles_historical_resolved_flag_without_resolver(
+    damage_flag_client, damage_flag_asset
+):
+    borrower = create_borrower()
+    technician = get_user_model().objects.get(username="damage-tech")
+    flag = create_flag(
+        borrower=borrower,
+        asset=damage_flag_asset,
+        reviewer=technician,
+        status=DamageFlag.Status.RESOLVED,
+    )
+    flag.resolved_by = None
+
+    serialized = DamageFlagSerializer(flag).data
+
+    assert serialized["status"] == DamageFlag.Status.RESOLVED
+    assert serialized["resolved_by"] is None
+    assert serialized["resolved_by_display_name"] is None
 
 
 @pytest.mark.parametrize(
@@ -407,6 +514,11 @@ def test_damage_flag_endpoints_reject_unauthorized_or_out_of_scope_records(
     assert client.patch(
         f"/api/borrowers/{borrower.borrower_id}/damage-flags/{flag.damage_flag_id}/",
         {"reason": "No access"},
+        format="json",
+    ).status_code == 403
+    assert client.post(
+        f"/api/borrowers/{borrower.borrower_id}/damage-flags/{flag.damage_flag_id}/",
+        {"resolution_reason": "No access", "resolved_by": technician.pk},
         format="json",
     ).status_code == 403
 

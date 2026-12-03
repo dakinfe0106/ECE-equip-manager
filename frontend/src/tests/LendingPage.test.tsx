@@ -12,6 +12,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 
 import LendingPage from '../pages/LendingPage'
 import { fetchLoans } from '../features/lending/api'
@@ -30,6 +31,14 @@ vi.mock('../features/lending/api', () => ({
 }))
 
 const mockedFetchLoans = vi.mocked(fetchLoans)
+
+function renderLendingPage(initialEntries = ['/loans']) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>
+      <LendingPage />
+    </MemoryRouter>,
+  )
+}
 
 const sampleLoan: LoanRecord = {
   loan_id: 1,
@@ -56,7 +65,7 @@ describe('LendingPage review improvements', () => {
   it('debounces search requests by 300 milliseconds', async () => {
     mockedFetchLoans.mockResolvedValue([sampleLoan])
 
-    render(<LendingPage />)
+    renderLendingPage()
 
     await waitFor(() => {
       expect(mockedFetchLoans).toHaveBeenCalledTimes(1)
@@ -107,7 +116,7 @@ describe('LendingPage review improvements', () => {
           }),
       )
 
-    render(<LendingPage />)
+    renderLendingPage()
 
     await waitFor(() => {
       expect(screen.getByText('Oscilloscope')).toBeTruthy()
@@ -147,7 +156,7 @@ describe('LendingPage review improvements', () => {
   it('shows the number of active filters and hides zero', async () => {
     mockedFetchLoans.mockResolvedValue([sampleLoan])
 
-    render(<LendingPage />)
+    renderLendingPage()
 
     const filterButton = screen.getByRole('button', {
       name: /filters/i,
@@ -190,5 +199,63 @@ describe('LendingPage review improvements', () => {
     )
 
     expect(filterButton.textContent).not.toMatch(/\d/)
+  })
+
+  it('initializes loan search from the URL query string', async () => {
+    mockedFetchLoans.mockResolvedValue([])
+
+    renderLendingPage(['/loans?search=0000022'])
+
+    expect(screen.getByRole('searchbox', { name: 'Search loans' })).toHaveProperty(
+      'value',
+      '0000022',
+    )
+    await waitFor(() => {
+      expect(mockedFetchLoans).toHaveBeenCalledWith(expect.any(Object), '0000022')
+    })
+  })
+
+  it('filters to the exact borrower and clears only that filter', async () => {
+    mockedFetchLoans.mockResolvedValue([sampleLoan])
+
+    renderLendingPage([
+      '/loans?borrower_unb_id=UNB-005&search=oscilloscope',
+    ])
+
+    expect(screen.getByText(/Showing borrowing records for borrower UNB ID/).textContent)
+      .toContain('UNB-005')
+    await waitFor(() => {
+      expect(mockedFetchLoans).toHaveBeenCalledWith(
+        expect.objectContaining({ loanState: 'all' }),
+        'oscilloscope',
+        'UNB-005',
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /filters/i }))
+    fireEvent.change(screen.getByLabelText('Loan state'), {
+      target: { value: 'overdue' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }))
+
+    await waitFor(() => {
+      expect(mockedFetchLoans).toHaveBeenLastCalledWith(
+        expect.objectContaining({ loanState: 'overdue' }),
+        'oscilloscope',
+        'UNB-005',
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear borrower filter' }))
+
+    await waitFor(() => {
+      expect(mockedFetchLoans).toHaveBeenLastCalledWith(
+        expect.objectContaining({ loanState: 'overdue' }),
+        'oscilloscope',
+      )
+    })
+    expect(
+      screen.queryByText(/Showing borrowing records for borrower UNB ID/),
+    ).toBeNull()
   })
 })
