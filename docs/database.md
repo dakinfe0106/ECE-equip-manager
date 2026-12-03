@@ -12,7 +12,7 @@
 - String normalization:
   - Every entry point (API, Django admin, services, and imports) trims leading and trailing whitespace before saving.
   - Required strings must be nonempty after trimming. A database check constraint rejects empty or untrimmed values as the final guard.
-  - Optional strings (`EquipmentType.description`, `Borrower.last_name`) are trimmed on input and may be empty.
+  - Optional strings (`EquipmentType.description`, `Borrower.display_name`, `Borrower.last_name`) are trimmed on input and may be empty.
   - Values keep the case they were entered in. Where a column is unique ignoring case, a unique constraint on `Lower(<column>)` enforces it.
   - Application validation produces user-facing errors; constraints are the final guard. See [Backend.md](Backend.md#models) for the implementation pattern.
 - `NULL` is only allowed where explicitly marked **Yes**.
@@ -62,12 +62,46 @@ Asset ID search trims surrounding whitespace and matches identifiers by case-ins
 | Column                | Type         | Nullable | Constraints/default                                  |
 | --------------------- | ------------ | -------- | ---------------------------------------------------- |
 | borrower_id           | int          | No       | PK                                                   |
-| first_name            | varchar(255) | No       | Trimmed, nonempty                                    |
+| display_name          | varchar(255) | No       | Default empty string `""`; trimmed; additive migration 0006 |
+| first_name            | varchar(255) | No       | Trimmed; may be empty only for annual-list enrollment |
 | last_name             | varchar(255) | No       | Default empty string `""` (optional input); trimmed  |
 | unb_id                | varchar(100) | No       | Trimmed, nonempty; unique within Borrower            |
 | negligent_damage_flag | boolean      | No       | Default `False`; retained legacy indicator, separate from incident history |
-| is_manual_enrollment  | boolean      | No       | Default `False`; `True` when registered manually via the UI/API rather than annual import |
+| is_manual_enrollment  | boolean      | No       | Default `True`; `False` when created by annual-list import |
 | is_deleted            | boolean      | No       | Default `False`                                      |
+
+`unb_id` is the annual-list matching key. The effective borrower name uses
+`display_name` when nonempty, otherwise the combined legacy first and last
+names, otherwise the most recently imported username. `display_name` is added
+without a backfill, preserving existing names. New manual registrations save
+the whole unsplit display name in both `display_name` and the legacy
+`first_name` field (with an empty `last_name`) for compatibility; editing the
+display name does not rewrite existing first/last values. Older API clients
+may continue to provide `first_name` and `last_name`. Import stores each listed
+`Username` on the annual-list entry rather than overwriting any borrower name.
+An annual-imported borrower can have blank first and last names and display
+name; the UI falls back to the imported username. A manually registered
+borrower is not authorized unless their UNB ID appears in the current annual
+list.
+
+### AnnualBorrowerRoster
+
+| Column                    | Type      | Nullable | Constraints/default |
+| ------------------------- | --------- | -------- | ------------------- |
+| annual_borrower_roster_id | int       | No       | PK |
+| year                      | smallint  | No       | Unique four-digit annual-list identifier |
+| imported_at               | timestamp | No       | Server-generated |
+| imported_by               | bigint    | No       | FK → `settings.AUTH_USER_MODEL` (`PROTECT`) |
+| is_current                | boolean   | No       | Default `True`; at most one current roster |
+
+### AnnualBorrowerRosterEntry
+
+| Column                         | Type         | Nullable | Constraints/default |
+| ------------------------------ | ------------ | -------- | ------------------- |
+| annual_borrower_roster_entry_id | int          | No       | PK |
+| annual_roster_id                | int          | No       | FK → AnnualBorrowerRoster (`PROTECT`) |
+| borrower_id                     | int          | No       | FK → Borrower (`PROTECT`); unique per roster |
+| username                        | varchar(255) | No       | Trimmed, nonempty; imported username kept separately from borrower names |
 
 ### DamageFlag
 
@@ -88,7 +122,7 @@ Asset ID search trims surrounding whitespace and matches identifiers by case-ins
 | resolved_at        | timestamp    | **Yes**  | Required when resolved |
 | resolution_reason  | varchar(1000)| No       | Empty while unresolved; trimmed, nonempty when resolved |
 
-Only a technician-confirmed reviewed negligent incident can be recorded. Damaged returns do not automatically create incidents. Resolution preserves the incident row and requires the authenticated technician and a reason.
+Only a technician-confirmed reviewed negligent incident can be recorded. Damaged returns do not automatically create incidents. Resolution preserves the incident row and requires an authenticated Technician or Administrator and a reason; the resolver is recorded from the authenticated request and cannot be supplied by the client.
 
 ### DamageFlagEditAudit
 
@@ -219,7 +253,7 @@ is required.
 
 1. Record a damage incident only after a technician has reviewed and confirmed negligent damage. A damaged return alone is not evidence of negligence and never creates a flag automatically.
 2. Damage warning level is based only on reviewed incidents with unresolved status: zero is no warning, one is a first warning, two is a final warning, and three or more is damage-ineligible. Resolved incidents remain in history but do not count.
-3. Damage-based eligibility is true only when fewer than three reviewed incidents are unresolved. Overall checkout eligibility also requires no overdue open loans; overdue and damage checks are enforced during checkout, but borrower detail still reports damage-based eligibility only and certification verification remains pending.
+3. Provisional borrower eligibility under currently implemented rules requires current annual-list authorization, no overdue open loans, and fewer than three unresolved reviewed incidents. Missing authorization, overdue loans, or three or more such incidents make the borrower ineligible. An unknown required input makes status unavailable. Checkout enforces the same annual authorization, overdue, and damage restrictions. Certification verification remains pending, so provisional `Eligible` does not confirm that a borrower holds required equipment certifications.
 4. `Borrower.negligent_damage_flag` remains a separate legacy indicator. It is not incident history and is not used to calculate counts, warning levels, or eligibility. Existing values are not migrated into incident rows.
 5. Editing corrects the existing incident without changing its borrower, identity, review state, or resolution status. The backend records the authenticated editor, server timestamp, and changed field names. Resolving requires a reason and preserves the incident history.
 
@@ -240,7 +274,33 @@ is required.
 
 ### Import, reporting, retention
 
-- Spreadsheet imports initialize inventory and eligible borrowers. Reject conflicts with existing identifiers or normalized names, report problematic rows, and allow correction and re-import; never overwrite silently.
+- Annual borrower authorization is imported through `POST /api/borrowers/annual-import/`.
+  Technician and Administrator roles may upload comma-separated `.txt` or `.csv`
+  files with the exact header `ID,Username,Year`. IDs match `Borrower.unb_id`;
+  usernames are stored on roster entries and borrower names are not overwritten.
+  Duplicate IDs in a file, malformed rows, mixed years, invalid years, and listed
+  soft-deleted borrowers reject the entire upload with row/file errors. Duplicate
+  usernames and names are allowed. A successful same-year upload replaces that
+  year's roster; a newer year becomes current and deauthorizes omitted borrowers.
+  Older years are rejected. The current authorization remains in effect until a
+  successful replacement. Existing borrowers, loans, damage records, and prior
+  year roster history are preserved. Same-year replacement updates that year's
+  entries, including imported usernames. Successful import responses retain the
+  reconciliation summary and include derived borrower lists for newly
+  enrolled/newly authorized borrowers, deauthorized borrowers, and deauthorized
+  borrowers with open loans; these details are calculated from existing roster
+  and loan data and require no additional persistence.
+- Borrower-list eligibility is provisional under current rules. A borrower is
+  `Eligible` with current annual authorization, no overdue open loans, and fewer
+  than three unresolved reviewed damage incidents. Missing current authorization,
+  overdue loans, or three or more such incidents result in `Ineligible`;
+  `Unavailable` is reserved for a required per-borrower input that is unknown
+  when no known restriction already makes the borrower ineligible.
+  Certification data and verification are pending client input; no certification
+  records or expiry rules are inferred, and `Eligible` does not assert that
+  required equipment certifications are held. Checkout continues to enforce
+  current annual authorization and existing overdue/damage restrictions.
+- Inventory spreadsheet imports initialize inventory records. Reject conflicts with existing identifiers or normalized names, report problematic rows, and allow correction and re-import; never overwrite silently.
 - Preserve lending and maintenance history for availability, utilization, borrowing, and borrower analytics. Derive overdue status from open loans whose expected return date is before today's date.
 - Availability analytics counts non-deleted assets by current status, including Retired. Utilization counts loans per asset and measures each loan from checkout through its actual return date, or through `timezone.localdate()` for an open loan. Borrowing and borrower activity filters use the loan's checkout year; completed, active, overdue, and return-condition counts derive from each loan's current return fields. Historical borrower rows remain reportable after borrower soft deletion.
 - **Current development policy:** retain records indefinitely; no automatic purging or archival. **Production caveat:** project sponsor must review retention/disposal and personal information handling for RTIPPA compliance before real deployment. Indefinite retention is not itself a compliance determination.

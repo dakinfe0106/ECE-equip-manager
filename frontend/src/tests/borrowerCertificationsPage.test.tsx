@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BorrowerDetailsRecord, BorrowerRecord } from '../features/borrowers/api'
+import { MemoryRouter } from 'react-router'
 import BorrowersPage from '../pages/BorrowersPage'
 
 const {
@@ -56,7 +57,17 @@ const whmis = { certification_id: 1, name: 'WHMIS' }
 const eceSafety = { certification_id: 2, name: 'ECE Safety' }
 
 const borrowers: BorrowerRecord[] = [
-  { borrower_id: 22, unb_id: '0000022', first_name: 'Ada', last_name: 'Lovelace' },
+  {
+    borrower_id: 22,
+    unb_id: '0000022',
+    first_name: 'Ada',
+    last_name: 'Lovelace',
+    username: 'alovelace',
+    display_name: 'Ada Lovelace',
+    active_loans_count: 0,
+    eligibility_status: 'eligible',
+    standing: 'good_standing',
+  },
 ]
 
 const details: BorrowerDetailsRecord = {
@@ -64,6 +75,11 @@ const details: BorrowerDetailsRecord = {
   unb_id: '0000022',
   first_name: 'Ada',
   last_name: 'Lovelace',
+  username: 'alovelace',
+  display_name: 'Ada Lovelace',
+  active_loans_count: 0,
+  eligibility_status: 'eligible',
+  standing: 'good_standing',
   negligent_damage_flag: false,
   unresolved_damage_flag_count: 0,
   damage_warning_level: 'no_warning',
@@ -74,7 +90,11 @@ const details: BorrowerDetailsRecord = {
 
 async function openAda() {
   const user = userEvent.setup()
-  render(<BorrowersPage />)
+  render(
+    <MemoryRouter>
+      <BorrowersPage />
+    </MemoryRouter>,
+  )
   const row = screen.getByRole('row', {
     name: 'View details for Ada Lovelace, UNB ID 0000022',
   })
@@ -91,6 +111,7 @@ beforeEach(() => {
     pageCount: 1,
     pageSize: 20,
     totalCount: 1,
+    refresh: vi.fn(),
   })
   fetchBorrowerDetailsMock.mockResolvedValue(details)
   fetchAllAssetsMock.mockResolvedValue([])
@@ -126,7 +147,7 @@ describe('Borrower certifications on the Borrowers page', () => {
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
 
     expect(updateBorrowerMock).toHaveBeenCalledWith(22, {
-      first_name: 'Ada',
+      display_name: 'Ada Lovelace',
       certification_ids: [1, 2],
     })
     expect(await screen.findByText('Your changes have been saved successfully.')).toBeTruthy()
@@ -150,7 +171,7 @@ describe('Borrower certifications on the Borrowers page', () => {
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
 
     expect(updateBorrowerMock).toHaveBeenCalledWith(22, {
-      first_name: 'Ada',
+      display_name: 'Ada Lovelace',
       certification_ids: [],
     })
     expect(
@@ -179,19 +200,21 @@ describe('Borrower certifications on the Borrowers page', () => {
       last_name: 'Mensah',
     })
     const user = userEvent.setup()
-    render(<BorrowersPage />)
+    render(
+      <MemoryRouter>
+        <BorrowersPage />
+      </MemoryRouter>,
+    )
 
     await user.click(screen.getByRole('button', { name: /add borrower/i }))
     await user.type(await screen.findByLabelText(/unb id \*/i), '3519271')
-    await user.type(screen.getByLabelText(/first name \*/i), 'Kobi')
-    await user.type(screen.getByLabelText(/last name \*/i), 'Mensah')
+    await user.type(screen.getByLabelText(/borrower name \*/i), 'Kobi Mensah')
     await user.click(await screen.findByRole('button', { name: 'ECE Safety' }))
     await user.click(screen.getByRole('button', { name: /^save$/i }))
 
     expect(createBorrowerMock).toHaveBeenCalledWith({
       unb_id: '3519271',
-      first_name: 'Kobi',
-      last_name: 'Mensah',
+      display_name: 'Kobi Mensah',
       certification_ids: [2],
     })
   })

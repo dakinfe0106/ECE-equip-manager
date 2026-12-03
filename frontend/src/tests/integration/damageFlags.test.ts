@@ -35,6 +35,7 @@ const apiFlag = {
   reviewed_by: 'shop-tech',
   reviewed_at: '2026-10-19T10:00:00Z',
   resolved_by: null,
+  resolved_by_display_name: null,
   resolved_at: null,
   resolution_reason: '',
 }
@@ -135,6 +136,9 @@ describe('Damage flags API client', () => {
           damage_flag: {
             ...apiFlag,
             status: 'resolved',
+            resolved_by: 'shop-tech',
+            resolved_by_display_name: 'Shop Technician',
+            resolved_at: '2026-10-20T11:30:00Z',
             resolution_reason: 'Closed after review.',
           },
           summary: { unresolved_count: 0, warning_level: 'no_warning', damage_eligible: true },
@@ -145,6 +149,10 @@ describe('Damage flags API client', () => {
 
     expect(resolutionBody).toEqual({ resolution_reason: 'Closed after review.' })
     expect(resolved.damage_flag.status).toBe('resolved')
+    expect(resolved.damage_flag.resolved_by).toBe('shop-tech')
+    expect(resolved.damage_flag.resolved_by_display_name).toBe('Shop Technician')
+    expect(resolved.damage_flag.resolved_at).toBe('2026-10-20T11:30:00Z')
+    expect(resolved.damage_flag.resolution_reason).toBe('Closed after review.')
     expect(resolved.summary.unresolved_count).toBe(0)
   })
 

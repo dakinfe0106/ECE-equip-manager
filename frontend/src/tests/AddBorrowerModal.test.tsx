@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import AddBorrowerModal from '../features/borrowers/components/AddBorrowerModal'
@@ -20,8 +20,7 @@ describe('AddBorrowerModal', () => {
 
     expect(screen.getByRole('heading', { name: /add borrower/i })).toBeTruthy()
     expect(screen.getByLabelText(/unb id \*/i)).toBeTruthy()
-    expect(screen.getByLabelText(/first name \*/i)).toBeTruthy()
-    expect(screen.getByLabelText(/last name \*/i)).toBeTruthy()
+    expect(screen.getByLabelText(/borrower name \*/i)).toBeTruthy()
     expect(screen.getByRole('button', { name: /save/i })).toBeTruthy()
     expect(screen.getByRole('button', { name: /cancel/i })).toBeTruthy()
   })
@@ -34,22 +33,20 @@ describe('AddBorrowerModal', () => {
     render(<AddBorrowerModal onClose={onClose} onSave={onSave} />)
 
     await user.type(screen.getByLabelText(/unb id \*/i), '  998877  ')
-    await user.type(screen.getByLabelText(/first name \*/i), '  Jane  ')
-    await user.type(screen.getByLabelText(/last name \*/i), '  Doe  ')
+    await user.type(screen.getByLabelText(/borrower name \*/i), '  Jane van der Doe  ')
 
     await user.click(screen.getByRole('button', { name: /^save$/i }))
 
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith({
         unb_id: '998877',
-        first_name: 'Jane',
-        last_name: 'Doe',
+        display_name: 'Jane van der Doe',
       })
       expect(onClose).toHaveBeenCalled()
     })
   })
 
-  it('prevents submission when UNB ID or First Name is only whitespace', async () => {
+  it('prevents submission when UNB ID or borrower name is only whitespace', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     const onSave = vi.fn()
@@ -57,8 +54,7 @@ describe('AddBorrowerModal', () => {
     render(<AddBorrowerModal onClose={onClose} onSave={onSave} />)
 
     await user.type(screen.getByLabelText(/unb id \*/i), '   ')
-    await user.type(screen.getByLabelText(/first name \*/i), 'Jane')
-    await user.type(screen.getByLabelText(/last name \*/i), 'Doe')
+    await user.type(screen.getByLabelText(/borrower name \*/i), '   ')
     await user.click(screen.getByRole('button', { name: /^save$/i }))
 
     const alert = await screen.findByRole('alert')
@@ -77,8 +73,7 @@ describe('AddBorrowerModal', () => {
     render(<AddBorrowerModal onClose={onClose} onSave={onSave} />)
 
     await user.type(screen.getByLabelText(/unb id \*/i), '377665')
-    await user.type(screen.getByLabelText(/first name \*/i), 'Test')
-    await user.type(screen.getByLabelText(/last name \*/i), 'User')
+    await user.type(screen.getByLabelText(/borrower name \*/i), 'Test User')
 
     await user.click(screen.getByRole('button', { name: /^save$/i }))
 
@@ -99,6 +94,32 @@ describe('AddBorrowerModal', () => {
 
     await user.keyboard('{Escape}')
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('traps focus, closes with Escape, and restores focus after unmount', () => {
+    const trigger = document.createElement('button')
+    document.body.append(trigger)
+    trigger.focus()
+    const onClose = vi.fn()
+    const { unmount } = render(<AddBorrowerModal onClose={onClose} onSave={vi.fn()} />)
+    const dialog = screen.getByRole('dialog')
+    const focusableElements = dialog.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+    )
+    const firstFocusable = focusableElements[0]
+    const lastFocusable = focusableElements[focusableElements.length - 1]
+
+    expect(document.activeElement).toBe(firstFocusable)
+    lastFocusable.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(firstFocusable)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
+
+    unmount()
+    expect(document.activeElement).toBe(trigger)
+    trigger.remove()
   })
 })
 
@@ -139,8 +160,7 @@ describe('BorrowerDetailsModal - Manual Enrollment Badge', () => {
 
     async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
       await user.type(screen.getByLabelText(/unb id \*/i), '998877')
-      await user.type(screen.getByLabelText(/first name \*/i), 'Jane')
-      await user.type(screen.getByLabelText(/last name \*/i), 'Doe')
+      await user.type(screen.getByLabelText(/borrower name \*/i), 'Jane Doe')
     }
 
     it('lets the technician pick several certifications and sends them with the new borrower', async () => {
@@ -163,8 +183,7 @@ describe('BorrowerDetailsModal - Manual Enrollment Badge', () => {
       await waitFor(() => {
         expect(onSave).toHaveBeenCalledWith({
           unb_id: '998877',
-          first_name: 'Jane',
-          last_name: 'Doe',
+          display_name: 'Jane Doe',
           certification_ids: [1, 2],
         })
       })
@@ -192,8 +211,7 @@ describe('BorrowerDetailsModal - Manual Enrollment Badge', () => {
       await waitFor(() => {
         expect(onSave).toHaveBeenCalledWith({
           unb_id: '998877',
-          first_name: 'Jane',
-          last_name: 'Doe',
+          display_name: 'Jane Doe',
         })
       })
     })

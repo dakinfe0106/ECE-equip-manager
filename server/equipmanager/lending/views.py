@@ -1,4 +1,4 @@
-from django.db.models import CharField, Count, Q, Value
+from django.db.models import CharField, Count, Exists, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Concat
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -18,7 +18,11 @@ from .analytics_reports import (
     borrowing_summary,
     utilization_report,
 )
-from .models import Borrower, DamageFlag, Loan
+from .annual_borrower_import import (
+    AnnualBorrowerImportError,
+    import_annual_borrower_roster,
+)
+from .models import AnnualBorrowerRosterEntry, Borrower, DamageFlag, Loan
 from .permissions import BorrowerListPermissions, LoanReadPermissions
 from .serializers import (
     AnalyticsQuerySerializer,
@@ -77,7 +81,38 @@ class BorrowerList(generics.ListCreateAPIView):
         )
 
     def get_queryset(self):
-        borrowers = Borrower.objects.filter(is_deleted=False)
+        today = timezone.localdate()
+        roster_entries = AnnualBorrowerRosterEntry.objects.filter(
+            borrower_id=OuterRef("pk")
+        )
+        borrowers = Borrower.objects.filter(is_deleted=False).annotate(
+            active_loans_count=Count(
+                "loan",
+                filter=Q(loan__actual_return_date__isnull=True),
+                distinct=True,
+            ),
+            unresolved_damage_flag_count=Count(
+                "damage_flags",
+                filter=Q(
+                    damage_flags__status=DamageFlag.Status.UNRESOLVED,
+                    damage_flags__reviewed_at__isnull=False,
+                ),
+                distinct=True,
+            ),
+            has_overdue_loan=Exists(
+                Loan.objects.filter(
+                    borrower_id=OuterRef("pk"),
+                    actual_return_date__isnull=True,
+                    expected_return_date__lt=today,
+                )
+            ),
+            is_annual_authorized=Exists(
+                roster_entries.filter(annual_roster__is_current=True)
+            ),
+            imported_username=Subquery(
+                roster_entries.order_by("-annual_roster__year").values("username")[:1]
+            ),
+        )
         search = self.request.query_params.get("search", "").strip()
         if search:
             borrowers = borrowers.annotate(
@@ -89,11 +124,110 @@ class BorrowerList(generics.ListCreateAPIView):
                 )
             ).filter(
                 Q(unb_id__icontains=search)
+                | Q(display_name__icontains=search)
                 | Q(first_name__icontains=search)
                 | Q(last_name__icontains=search)
                 | Q(full_name__icontains=search)
+                | Q(imported_username__icontains=search)
             )
+        eligibility = self.request.query_params.get("eligibility_status", "")
+        standing = self.request.query_params.get("standing", "")
+        active_loans = self.request.query_params.get("active_loans", "")
+
+        ineligible_condition = (
+            Q(has_overdue_loan=True)
+            | Q(unresolved_damage_flag_count__gte=3)
+            | Q(is_annual_authorized=False)
+        )
+        unknown_input_condition = (
+            Q(has_overdue_loan__isnull=True)
+            | Q(unresolved_damage_flag_count__isnull=True)
+            | Q(is_annual_authorized__isnull=True)
+        )
+        no_known_restriction_condition = (
+            Q(has_overdue_loan=False)
+            & (
+                Q(unresolved_damage_flag_count__lt=3)
+                | Q(unresolved_damage_flag_count__isnull=True)
+            )
+            & (
+                Q(is_annual_authorized=True)
+                | Q(is_annual_authorized__isnull=True)
+            )
+        )
+        unavailable_condition = unknown_input_condition & no_known_restriction_condition
+
+        if eligibility == "eligible":
+            borrowers = borrowers.filter(
+                has_overdue_loan=False,
+                unresolved_damage_flag_count__lt=3,
+                is_annual_authorized=True,
+            )
+        elif eligibility == "ineligible":
+            borrowers = borrowers.filter(ineligible_condition)
+        elif eligibility == "unavailable":
+            borrowers = borrowers.filter(unavailable_condition)
+        elif eligibility:
+            raise ValidationError(
+                {"eligibility_status": "Invalid eligibility status."}
+            )
+
+        standing_filters = {
+            "good_standing": Q(
+                has_overdue_loan=False,
+                unresolved_damage_flag_count=0,
+            ),
+            "first_warning": Q(
+                has_overdue_loan=False,
+                unresolved_damage_flag_count=1,
+            ),
+            "final_warning": Q(
+                has_overdue_loan=False,
+                unresolved_damage_flag_count=2,
+            ),
+            "restricted": Q(
+                has_overdue_loan=False,
+                unresolved_damage_flag_count__gte=3,
+            ),
+            "overdue": Q(has_overdue_loan=True),
+            "not_available": Q(pk__in=[]),
+        }
+
+        if standing:
+            if standing not in standing_filters:
+                raise ValidationError(
+                    {"standing": "Invalid borrower standing."}
+                )
+            borrowers = borrowers.filter(standing_filters[standing])
+
+        if active_loans == "has_loans":
+            borrowers = borrowers.filter(active_loans_count__gt=0)
+        elif active_loans == "no_loans":
+            borrowers = borrowers.filter(active_loans_count=0)
+        elif active_loans:
+            raise ValidationError(
+                {"active_loans": "Invalid active loans filter."}
+            )
+
         return borrowers.order_by("borrower_id")
+
+
+class AnnualBorrowerRosterImport(APIView):
+    permission_classes = (BorrowerListPermissions,)
+
+    def post(self, request):
+        upload = request.FILES.get("file")
+        if upload is None:
+            raise ValidationError({"file": "Select a .txt or .csv file to upload."})
+        try:
+            result = import_annual_borrower_roster(
+                file_name=upload.name,
+                content=upload.read(),
+                technician=request.user,
+            )
+        except AnnualBorrowerImportError as error:
+            return Response(error.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result, status=status.HTTP_200_OK)
 
 
 class LoanList(generics.ListCreateAPIView):
@@ -129,7 +263,18 @@ class LoanList(generics.ListCreateAPIView):
         query.is_valid(raise_exception=True)
         params = query.validated_data
         self.today = timezone.localdate()
-        loans = Loan.objects.select_related("borrower", "asset", "asset__type")
+        loans = Loan.objects.select_related("borrower", "asset", "asset__type").annotate(
+            borrower_imported_username=Subquery(
+                AnnualBorrowerRosterEntry.objects.filter(
+                    borrower_id=OuterRef("borrower_id")
+                )
+                .order_by("-annual_roster__year")
+                .values("username")[:1]
+            )
+        )
+        if "borrower_unb_id" in params:
+            loans = loans.filter(borrower__unb_id=params["borrower_unb_id"])
+
         status_param = params.get("status")
         if status_param == "returned":
             loans = loans.filter(actual_return_date__isnull=False)
@@ -161,9 +306,11 @@ class LoanList(generics.ListCreateAPIView):
                     output_field=CharField(),
                 )
             ).filter(
-                Q(borrower__first_name__icontains=search)
+                Q(borrower__display_name__icontains=search)
+                | Q(borrower__first_name__icontains=search)
                 | Q(borrower__last_name__icontains=search)
                 | Q(borrower_full_name__icontains=search)
+                | Q(borrower_imported_username__icontains=search)
                 | Q(borrower__unb_id__icontains=search)
                 | Q(asset__name__icontains=search)
                 | Q(asset__asset_identifier__icontains=search)
@@ -225,6 +372,11 @@ class BorrowerDetail(generics.RetrieveUpdateAPIView):
         Borrower.objects.filter(is_deleted=False)
         .prefetch_related("certifications")
         .annotate(
+            active_loans_count=Count(
+                "loan",
+                filter=Q(loan__actual_return_date__isnull=True),
+                distinct=True,
+            ),
             unresolved_damage_flag_count=Count(
                 "damage_flags",
                 filter=Q(
@@ -257,6 +409,15 @@ class BorrowerDamageFlagListCreate(APIView):
         flags = list(
             DamageFlag.objects.filter(borrower=borrower)
             .select_related("borrower", "asset", "reviewed_by", "resolved_by")
+            .annotate(
+                borrower_imported_username=Subquery(
+                    AnnualBorrowerRosterEntry.objects.filter(
+                        borrower_id=OuterRef("borrower_id")
+                    )
+                    .order_by("-annual_roster__year")
+                    .values("username")[:1]
+                )
+            )
             .order_by("-incident_date", "-created_at", "-damage_flag_id")
         )
         return Response(
@@ -473,7 +634,7 @@ class BorrowerAnalytics(APIView):
                     (
                         row["borrower_id"],
                         row["unb_id"],
-                        f'{row["first_name"]} {row["last_name"]}'.strip(),
+                        row["display_name"],
                         row["total_loans"],
                         row["completed_loans"],
                         row["active_loans"],
