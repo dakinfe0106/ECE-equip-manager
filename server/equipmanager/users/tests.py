@@ -1,13 +1,13 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-import pytest
 from rest_framework.test import APIClient
 
 from .models import LoginFailureWindow, User
