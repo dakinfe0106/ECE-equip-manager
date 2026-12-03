@@ -94,7 +94,7 @@ function ExtendLoanModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"
       onClick={handleBackdropClick}
     >
       <section
