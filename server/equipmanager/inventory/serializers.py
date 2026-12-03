@@ -1,6 +1,15 @@
 from rest_framework import serializers
 
-from .models import Asset, Category, EquipmentType
+from equipmanager.text import name_key
+
+from .models import (
+    NAME_NEEDS_ALNUM,
+    Asset,
+    Category,
+    EquipmentType,
+    category_exists_message,
+    type_exists_message,
+)
 
 
 class AvailabilityAnalyticsQuerySerializer(serializers.Serializer):
@@ -50,6 +59,7 @@ class AssetSerializer(serializers.ModelSerializer):
             "asset_id",
             "asset_identifier",
             "name",
+            "serial_number",
             "acquisition_date",
             "status",
             "equipment_type",
@@ -77,9 +87,12 @@ class CategorySummarySerializer(CategorySerializer):
 
 class CategoryCreateSerializer(CategorySerializer):
     def validate_name(self, value):
+        if not name_key(value):
+            raise serializers.ValidationError(NAME_NEEDS_ALNUM)
         # Names stay reserved after soft deletion, so archived categories count too.
-        if Category.objects.filter(name__iexact=value).exists():
-            raise serializers.ValidationError("A category with this name already exists.")
+        existing = Category.find_conflict(value)
+        if existing is not None:
+            raise serializers.ValidationError(category_exists_message(existing))
         return value
 
 
@@ -95,14 +108,15 @@ class EquipmentTypeCreateSerializer(serializers.ModelSerializer):
         fields = ("type_id", "name", "description", "category_id")
         read_only_fields = ("type_id",)
 
+    def validate_name(self, value):
+        if not name_key(value):
+            raise serializers.ValidationError(NAME_NEEDS_ALNUM)
+        return value
+
     def validate(self, attrs):
-        if EquipmentType.objects.filter(
-            category=attrs["category"],
-            name__iexact=attrs["name"],
-        ).exists():
-            raise serializers.ValidationError(
-                {"name": "An equipment type with this name already exists in this category."}
-            )
+        existing = EquipmentType.find_conflict(attrs["category"].pk, attrs["name"])
+        if existing is not None:
+            raise serializers.ValidationError({"name": type_exists_message(existing)})
         return attrs
 
 
@@ -122,22 +136,19 @@ class AssetCreateSerializer(serializers.ModelSerializer):
             "asset_id",
             "asset_identifier",
             "name",
+            "serial_number",
             "equipment_type_id",
             "acquisition_date",
             "status",
         )
-        read_only_fields = ("asset_id", "status")
-
-    def validate_asset_identifier(self, value):
-        if Asset.objects.filter(asset_identifier__iexact=value).exists():
-            raise serializers.ValidationError(
-                "An asset with this Asset ID already exists."
-            )
-        return value
+        read_only_fields = ("asset_id", "asset_identifier", "status")
 
     def validate(self, attrs):
+        errors = {}
+        if "asset_identifier" in self.initial_data:
+            errors["asset_identifier"] = "Asset IDs are generated automatically."
         if "status" in self.initial_data:
-            raise serializers.ValidationError(
-                {"status": "New assets start as Available."}
-            )
+            errors["status"] = "New assets start as Available."
+        if errors:
+            raise serializers.ValidationError(errors)
         return attrs

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrentUser } from '../features/auth/api'
 import { AuthContext, type AuthState } from '../features/auth/AuthContext'
 import * as api from '../features/importExport/api'
-import ImportRecordsPanel from '../features/importExport/components/ImportRecordsPanel'
+import EquipmentSpreadsheetImport from '../features/importExport/components/EquipmentSpreadsheetImport'
 import * as maintenanceApi from '../features/maintenance/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -29,7 +29,7 @@ function summary(overrides: Partial<api.ImportSummary['totals']> = {}, extra: Pa
 
 function renderPanel(user: CurrentUser | null = technician) {
   const auth = { user, status: 'ready', error: '' } as AuthState
-  render(<AuthContext.Provider value={auth}><ImportRecordsPanel /></AuthContext.Provider>)
+  render(<AuthContext.Provider value={auth}><EquipmentSpreadsheetImport /></AuthContext.Provider>)
 }
 
 const fileA = new File(['a'], 'equipment-a.xlsx')
@@ -48,13 +48,12 @@ async function validated(file = fileA) {
   await screen.findByRole('heading', { name: 'Preview' })
 }
 
-describe('Import Records panel', () => {
+describe('Equipment spreadsheet import', () => {
   it('disables Validate and Confirm until a file is chosen', () => {
     renderPanel()
 
     expect(button('Validate').disabled).toBe(true)
     expect(button('Confirm Import').disabled).toBe(true)
-    expect((screen.getByLabelText('Record type') as HTMLSelectElement).value).toBe('Assets')
   })
 
   it('validates the chosen file and shows the preview', async () => {

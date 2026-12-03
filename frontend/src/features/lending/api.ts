@@ -16,6 +16,7 @@ export class LoanLookupError extends Error {
 export async function fetchLoans(
   filters: LoanFilters,
   search = '',
+  borrowerUnbId?: string,
 ): Promise<LoanRecord[]> {
   const params = new URLSearchParams()
 
@@ -38,6 +39,10 @@ export async function fetchLoans(
   const trimmedSearch = search.trim()
   if (trimmedSearch) {
     params.set('search', trimmedSearch)
+  }
+
+  if (borrowerUnbId?.trim()) {
+    params.set('borrower_unb_id', borrowerUnbId.trim())
   }
 
   const query = params.toString()

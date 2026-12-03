@@ -15,11 +15,14 @@ const drills = { type_id: 1, name: 'Drills', description: '', category: tools }
 
 let db: AssetRecord[] = []
 let requested: URLSearchParams[] = []
+// The Asset ID the mocked API generates for the next created asset.
+let nextGeneratedId = ''
 
 const makeAsset = (id: number): AssetRecord => ({
   asset_id: id,
   asset_identifier: `A-${String(id).padStart(3, '0')}`,
   name: `Asset ${id}`,
+  serial_number: '',
   acquisition_date: null,
   status: 'Available',
   equipment_type: drills,
@@ -47,8 +50,8 @@ const server = setupServer(
     })
   }),
   http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
-    const body = (await request.json()) as { asset_identifier: string; name: string }
-    const created = { ...makeAsset(db.length + 1), ...body }
+    const body = (await request.json()) as { name: string }
+    const created = { ...makeAsset(db.length + 1), ...body, asset_identifier: nextGeneratedId }
     db.push(created)
     return HttpResponse.json(created, { status: 201 })
   }),
@@ -63,8 +66,8 @@ function renderAssetsPage() {
 }
 
 async function addAsset(user: ReturnType<typeof userEvent.setup>, identifier: string, name: string) {
+  nextGeneratedId = identifier
   await user.click(screen.getByRole('button', { name: 'Add Asset' }))
-  await user.type(screen.getByLabelText(/Asset ID/), identifier)
   await user.type(screen.getByLabelText(/Asset name/i), name)
   await user.selectOptions(await screen.findByLabelText(/Category/), '1')
   await user.selectOptions(await screen.findByLabelText(/Equipment type/), '1')
@@ -89,7 +92,7 @@ describe('Assets page after creating an asset', () => {
     renderAssetsPage()
     await screen.findByText('Page 1 of 2')
 
-    await addAsset(user, 'NEW-001', 'Brand new asset')
+    await addAsset(user, 'EMS-000001', 'Brand new asset')
 
     expect(screen.getByText('Brand new asset')).toBeTruthy()
     expect(screen.getByText('Showing 1–20 of 26 assets')).toBeTruthy()
@@ -103,7 +106,7 @@ describe('Assets page after creating an asset', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await screen.findByText('Page 2 of 2')
 
-    await addAsset(user, 'NEW-002', 'Second new asset')
+    await addAsset(user, 'EMS-000002', 'Second new asset')
 
     expect(screen.getByText('Second new asset')).toBeTruthy()
     expect(screen.getByText('Page 2 of 2')).toBeTruthy()
@@ -120,7 +123,7 @@ describe('Assets page after creating an asset', () => {
     await user.click(screen.getByRole('button', { name: 'Apply filters' }))
     await waitFor(() => expect(requested.at(-1)?.get('category_id')).toBe('1'))
 
-    await addAsset(user, 'NEW-003', 'Asset 100')
+    await addAsset(user, 'EMS-000003', 'Asset 100')
 
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('Asset 1')
     expect(screen.getByRole('button', { name: /Filters/ }).textContent).toContain('1')
@@ -131,12 +134,12 @@ describe('Assets page after creating an asset', () => {
     const user = userEvent.setup()
     renderAssetsPage()
     await screen.findByText('Page 1 of 2')
-    await addAsset(user, 'NEW-004', 'Viewable asset')
+    await addAsset(user, 'EMS-000004', 'Viewable asset')
 
     await user.click(screen.getByRole('button', { name: 'View asset' }))
 
     expect(
-      screen.getByRole('button', { name: 'View details for asset NEW-004' }).closest('tr')?.className,
+      screen.getByRole('button', { name: 'View details for asset EMS-000004' }).closest('tr')?.className,
     ).toContain('row-selected')
   })
 
@@ -147,7 +150,7 @@ describe('Assets page after creating an asset', () => {
     await user.selectOptions(screen.getByLabelText('View by'), 'category')
     await screen.findByText('Showing 25 assets in 1 category')
 
-    await addAsset(user, 'NEW-005', 'Grouped new asset')
+    await addAsset(user, 'EMS-000005', 'Grouped new asset')
 
     expect(await screen.findByText('Showing 26 assets in 1 category')).toBeTruthy()
     expect(screen.getByText('Grouped new asset')).toBeTruthy()

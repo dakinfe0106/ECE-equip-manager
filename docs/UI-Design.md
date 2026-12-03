@@ -30,17 +30,18 @@ The sidebar has a **Workspace** group and, for Administrators only, an **Adminis
 | (Sign-in screen) | `/login` | Everyone | `auth/` (implemented, [Backend.md §6](Backend.md#6-authentication-endpoints)) |
 | Dashboard | `/` | Everyone | Implemented inventory summary at `/api/dashboard/`. |
 | Assets | `/assets` | Everyone; Faculty read-only | `assets/`, `categories/`, `equipment-types/` |
-| Lending | `/loans` | Technician, Administrator | Loan history and checkout are integrated; returns and extensions remain pending. |
-| Borrowers | `/borrowers` | Technician, Administrator | Active borrower list with search, manual registration, editable details, and reviewed damage incident history/management. Damage warning level and damage-based eligibility are calculated from unresolved reviewed incidents; checkout enforces overdue and damage-based standing. |
+| Lending | `/loans` | Technician, Administrator | Loan history, checkout, return, and extension workflows are integrated. Supports general search and filters; borrower-specific history can be opened from Borrower Details and cleared to return to the full Lending list. |
+| Borrowers | `/borrowers` | Technician, Administrator | Active borrower list with search, backend-applied eligibility/standing/open-loan filters, manual registration, editable Borrower Name, and reviewed damage incident history/management. The compact table shows UNB ID, borrower name, eligibility status, standing, and count of open loans; long names truncate visually while remaining available in full. Effective names use a saved display name, then existing first/last names, then imported username. Eligibility is provisional: Eligible means current annual authorization, no overdue open loans, and fewer than three unresolved reviewed damage incidents; Ineligible means a known restriction; Unavailable means a required input is unknown. The UI states: “Eligibility is provisional. Certifications are not yet verified.” View Borrowing Records opens Lending with an exact borrower-specific UNB ID filter, independent from general search. |
 | Maintenance | `/maintenance` | Technician, Administrator | `maintenance-records/`; create, view, and completion workflows are integrated. |
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
-| Import & Export | `/import-export` | Technician, Administrator | `assets/export/` and `loans/export/`; import is pending |
+| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Inventory and lending exports are available via `assets/export/` and `loans/export/`. Equipment spreadsheet import remains pending. |
 | Users & Access | `/users` | Administrator | `users/` |
 
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
+- Borrower search matches name, imported username, or UNB ID. The compact toolbar keeps search and Filters together on desktop. Filters opens a right-aligned popover with Eligibility Status, Standing, and Active Loans; its options remain drafts until Apply Filters is clicked. Applying filters submits them with the current search and returns to page one. Reset clears and applies all filters while retaining the search text and applied search. Closing without applying (close button, outside click, or Escape) discards draft filter changes. The button displays the number of applied filters. The popover remains within the viewport on small screens and is not clipped by the results panel; focus moves into it when opened and returns to the Filters button when dismissed with Escape or its close/apply controls. The backend filters before pagination. Borrower eligibility is explicitly provisional under currently implemented annual-authorization, overdue-loan, and reviewed-damage rules; it does not verify or imply equipment certifications. The prototype's sample eligibility/certification values are synthetic; the implemented borrower details use backend status values and do not display unprovided certification or loan details.
 - Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
-- **In-progress pages:** Users & Access displays "This page is still in progress." Navigation and direct page access follow the roles in the table above; these frontend guards do not replace backend authorization when those APIs are implemented.
+- **In-progress pages:** Users & Access displays "This page is still in progress." Import & Export supports annual borrower-list import and inventory/lending exports; equipment spreadsheet import remains pending. Navigation and direct page access follow the roles in the table above; frontend guards do not replace backend authorization.
 - **Sidebar:** the desktop sidebar follows the prototype at 248px, with the brand mark, Workspace links, administrator-only Administration group, and signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
 
 ## 3. Design tokens
@@ -142,7 +143,7 @@ The API stores exact values ([database.md](database.md)); the UI shows friendly 
 | `Intact` / `Damaged` | Intact / Damaged | — |
 | `is_deleted = true` | Archived | neutral |
 
-Other badges: overdue, Urgent, final damage warning, and damage-ineligible use danger; active loans, High, in-progress maintenance, and first damage warning use warning; completed and inactive use neutral; no damage warning, damage-eligible, good standing, and active use success. The stored legacy `negligent_damage_flag` is displayed separately and is not used to calculate incident warnings or eligibility.
+Other badges: overdue, Urgent, final damage warning, and damage-ineligible use danger; active loans, High, in-progress maintenance, and first damage warning use warning; completed and inactive use neutral; no damage warning, damage-eligible, good standing, and active use success. The legacy `negligent_damage_flag` remains available for API compatibility but is hidden from the borrower interface and is not used to calculate incident warnings or eligibility.
 
 **Archive** in the UI means soft delete (`DELETE`), and **Restore** means the restore action ([Backend.md §5](Backend.md#5-soft-deletion)). Archived records stay visible behind an "Include Archived" option.
 
@@ -152,18 +153,16 @@ Until the team decides, build what database.md supports and leave the extra desi
 
 | Design shows | Docs currently say | Until decided |
 | --- | --- | --- |
-| Serial Number on assets | No such field | Leave the field out |
 | Required certifications typed on each asset | Certifications belong to the **equipment type** | Show the type's certifications read-only on the asset |
-| Overall borrower eligibility (Eligible/Ineligible) and a per-term eligible-borrowers import | Checkout enforces damage and overdue standing; certification verification is pending | Borrower details display damage-based eligibility separately; do not imply full certification eligibility |
+| Overall borrower eligibility (Eligible/Ineligible) and a per-term eligible-borrowers import | Annual authorization list import, overdue and damage restrictions are implemented; certification verification is pending | Show provisional Eligible when current annual authorization exists, there are no overdue open loans, and fewer than three unresolved reviewed damage incidents exist. Show Ineligible for a known restriction and Unavailable when a required input is unknown. Explain that certification verification is not included. |
 | Reviewed damage incidents, warning count, edit, and resolution | Persistent `DamageFlag` history and edit audit are implemented; `negligent_damage_flag` remains a separate legacy boolean | Show unresolved reviewed incidents and resolved history; only unresolved incidents count toward damage-based warnings |
-| Damage-incident resolution reason and audit metadata | Resolution reason is stored; editor, timestamp, and changed fields are audited | Preserve incident history and record technician-controlled metadata; damaged returns do not create incidents automatically |
+| Damage-incident resolution reason and audit metadata | Resolution reason and authenticated resolver are stored; editor, timestamp, and changed fields are audited | Show resolved-by name (username fallback), resolution time, and reason as read-only history; damaged returns do not create incidents automatically |
 | Maintenance notes and return notes | No such fields | Leave them out |
 | Only Administrators archive and restore assets | Technicians manage inventory | Follow database.md §5 |
 | Borrower last name required | Last name optional | Optional |
 | Return marked Damaged has no maintenance option | Return may go straight to maintenance if damaged | Ask the PO before building returns |
 | No Categories or Equipment Types pages; they are created inline from the asset form | Category and type names must be managed, archived, and restored | Create categories and types inline from the Add Asset modal ("+ Create New Category" and "+ Create New Equipment Type"). Demo frontend routes remain removed; source components and APIs are retained. The final management, archive, and restore screens remain pending. |
-| Add Asset form has no Asset ID field | `asset_identifier` is required and unique | Keep the Asset ID field in the form |
-| Category and equipment type can be changed on an existing asset | The asset edit API accepts `name` and `acquisition_date` only | Show category and type read-only in the details modal |
+| Category and equipment type can be changed on an existing asset | The asset edit API accepts `name`, `serial_number`, and `acquisition_date` only | Show category and type read-only in the details modal |
 | Asset search matches ID or name | The API's `search` matches the Asset ID or name | Decided: search by ID or name |
 | Assets page has View by (category, type), a Filters popover (category, type, status), and Include Archived | The asset list filters by category and equipment type, not status, and returns active assets only | View by groups assets in the frontend. Filters has category and equipment type only. Show Include Archived disabled |
 
@@ -205,8 +204,21 @@ empty, and retryable error states replace mock data.
 ### Import & Export page
 
 The page has Import Records and Export Records tabs; `?tab=export` opens Export Records.
-Import Records says spreadsheet import is not available yet. Export Records shows an
-Inventory card and a Lending Records card, each with its own Export to Excel button
+Import Records supports annual borrower authorization-list uploads and retains the
+equipment spreadsheet-import placeholder. Annual list uploads accept comma-separated
+`.txt` or `.csv` files with the exact `ID,Username,Year` header and a four-digit Year
+from 1000 through 9999; invalid uploads report file/row errors and do not replace the
+current authorization list or display success results. The upload uses the **Import
+Borrowers** action. On success, a compact year confirmation, **View Borrowers** link,
+and four statistic cards show new borrower records, existing matches, total
+authorizations, and authorizations removed. A single **View Reconciliation Details**
+action reveals the newly enrolled/newly authorized, deauthorized, and outstanding-loan
+lists, with effective display names, UNB IDs, enrollment classification, and empty
+states. When deauthorized borrowers have open loans, a compact warning shows those
+borrowers, open-loan counts (including overdue loans, excluding returned loans), and
+exact borrower-filtered Lending links; the warning is hidden when there are none.
+Export Records shows
+an Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,
 prevents duplicate requests, and shows a success or error message. The prototype's other
-export types, date range inputs, and the Serial Number column are not built.
+export types and date range inputs are not built.
