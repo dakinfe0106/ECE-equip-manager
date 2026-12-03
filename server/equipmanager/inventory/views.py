@@ -134,7 +134,7 @@ class CategoryLookupList(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
         category = save_or_raise_duplicate(
             serializer,
-            "inventory_category_name_ci_unique",
+            "inventory_category_name_key_unique",
             "A category with this name already exists.",
         )
         return Response(CategorySerializer(category).data, status=status.HTTP_201_CREATED)
@@ -181,7 +181,7 @@ class EquipmentTypeLookupList(generics.ListCreateAPIView):
         serializer.is_valid(raise_exception=True)
         equipment_type = save_or_raise_duplicate(
             serializer,
-            "inventory_equipment_type_category_name_ci_unique",
+            "inventory_equipment_type_category_name_key_unique",
             "An equipment type with this name already exists in this category.",
         )
         return Response(
