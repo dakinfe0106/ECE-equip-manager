@@ -163,10 +163,18 @@ describe('ManageDamageFlagsModal', () => {
   it('shows read-only resolution details for resolved incidents', () => {
     render(<DamageFlagList flags={[flags[1]]} />)
 
+    const expectedResolvedOn = new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(flags[1].resolved_at!))
+
     expect(screen.getByText('Resolved By')).toBeTruthy()
     expect(screen.getByText('Taylor Technician')).toBeTruthy()
     expect(screen.getByText('Resolved On')).toBeTruthy()
-    expect(screen.getByText(/Dec 3, 2025/)).toBeTruthy()
+    expect(screen.getByText(expectedResolvedOn)).toBeTruthy()
     expect(screen.getByText('Resolution Reason')).toBeTruthy()
     expect(screen.getByText('Equipment was repaired and the incident closed.')).toBeTruthy()
   })
