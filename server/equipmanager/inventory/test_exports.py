@@ -72,6 +72,7 @@ def test_inventory_export_rows_match_active_assets(equipment_type):
         type=equipment_type,
         asset_identifier="OSC-001",
         name="Portable scope",
+        serial_number="SN-12345",
         acquisition_date=date(2024, 3, 15),
         status=Asset.Status.ON_LOAN,
     )
@@ -79,12 +80,18 @@ def test_inventory_export_rows_match_active_assets(equipment_type):
     rows = sheet_rows(client_for("TECHNICIAN").get(EXPORT_URL))
 
     assert rows[1][0] == "OSC-001"
-    assert rows[1][1:4] == ("Portable scope", "Test Equipment", "Oscilloscopes")
-    assert rows[1][4].date() == date(2024, 3, 15)
-    assert rows[1][5] == "On loan"
+    assert rows[1][1:5] == (
+        "Portable scope",
+        "SN-12345",
+        "Test Equipment",
+        "Oscilloscopes",
+    )
+    assert rows[1][5].date() == date(2024, 3, 15)
+    assert rows[1][6] == "On loan"
     assert rows[2] == (
         "OSC-002",
         "Bench scope",
+        None,
         "Test Equipment",
         "Oscilloscopes",
         None,

@@ -20,6 +20,21 @@ function formatDate(dateValue: string): string {
   }).format(date)
 }
 
+function formatTimestamp(timestamp?: string | null): string {
+  if (!timestamp) return 'Not recorded'
+
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return timestamp
+
+  return new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
+}
+
 export default function DamageFlagList({
   flags,
   selectedFlagId,
@@ -62,6 +77,22 @@ export default function DamageFlagList({
         </div>
 
         {flag.notes && <p className="mb-0 mt-1.5 text-[9px] leading-[1.4] text-muted">Note: {flag.notes}</p>}
+        {isResolved && (
+          <dl className="mt-1.5 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1 text-[9px] leading-[1.4]">
+            <dt className="font-semibold text-muted">Resolved By</dt>
+            <dd className="m-0 break-words text-body">
+              {flag.resolved_by_display_name?.trim() || flag.resolved_by || 'Not recorded'}
+            </dd>
+            <dt className="font-semibold text-muted">Resolved On</dt>
+            <dd className="m-0 text-body">
+              {formatTimestamp(flag.resolved_at)}
+            </dd>
+            <dt className="font-semibold text-muted">Resolution Reason</dt>
+            <dd className="m-0 break-words text-body">
+              {flag.resolution_reason?.trim() || 'Not recorded'}
+            </dd>
+          </dl>
+        )}
       </div>
     )
   }

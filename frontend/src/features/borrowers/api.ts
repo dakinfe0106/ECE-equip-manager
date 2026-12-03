@@ -1,15 +1,31 @@
 import { apiBaseUrl } from '../../api'
 import { sessionFetch } from '../auth/sessionFetch'
-import type { DamageWarningLevel } from './types'
+import type {
+  BorrowerEligibilityStatus,
+  BorrowerListStanding,
+  BorrowerFilters,
+  DamageWarningLevel,
+} from './types'
 
-export interface BorrowerRecord {
+interface BorrowerIdentityRecord {
   borrower_id: number
   unb_id: string
+  display_name?: string
   first_name: string
   last_name: string
+  username: string
 }
 
-export interface BorrowerDetailsRecord extends BorrowerRecord {
+export interface BorrowerRecord extends BorrowerIdentityRecord {
+  active_loans_count: number
+  eligibility_status: BorrowerEligibilityStatus
+  standing: BorrowerListStanding
+}
+
+export interface BorrowerDetailsRecord extends BorrowerIdentityRecord {
+  active_loans_count: number
+  eligibility_status: BorrowerEligibilityStatus
+  standing: BorrowerListStanding
   negligent_damage_flag: boolean
   unresolved_damage_flag_count: number
   damage_warning_level: DamageWarningLevel
@@ -19,13 +35,61 @@ export interface BorrowerDetailsRecord extends BorrowerRecord {
 
 export interface BorrowerCreateInput {
   unb_id: string
-  first_name: string
-  last_name?: string
+  display_name: string
 }
 
 export interface BorrowerUpdateInput {
-  first_name: string
-  last_name?: string
+  display_name: string
+}
+
+export function getBorrowerDisplayName(
+  borrower: Pick<BorrowerIdentityRecord, 'display_name' | 'first_name' | 'last_name' | 'username'>,
+): string {
+  return borrower.display_name?.trim()
+    || [borrower.first_name, borrower.last_name].filter(Boolean).join(' ').trim()
+    || borrower.username
+}
+
+export interface AnnualBorrowerImportResult {
+  year: number
+  created_count: number
+  existing_count: number
+  authorized_count: number
+  deauthorized_count: number
+  newly_enrolled_borrowers: AnnualBorrowerEnrolledRecord[]
+  deauthorized_borrowers: AnnualBorrowerRecordSummary[]
+  borrowers_with_outstanding_loans: AnnualBorrowerOutstandingLoanRecord[]
+}
+
+export interface AnnualBorrowerRecordSummary {
+  unb_id: string
+  display_name: string
+}
+
+export interface AnnualBorrowerEnrolledRecord extends AnnualBorrowerRecordSummary {
+  record_created: boolean
+}
+
+export interface AnnualBorrowerOutstandingLoanRecord extends AnnualBorrowerRecordSummary {
+  active_loans_count: number
+}
+
+export function getAnnualBorrowerEnrollmentLabel(
+  borrower: AnnualBorrowerEnrolledRecord,
+): string {
+  return borrower.record_created
+    ? 'New borrower record'
+    : 'Existing borrower newly authorized'
+}
+
+export interface AnnualBorrowerImportRowError {
+  line: number
+  errors: string[]
+}
+
+export interface AnnualBorrowerImportErrors {
+  file?: string[]
+  rows?: AnnualBorrowerImportRowError[]
 }
 
 export interface PaginatedBorrowers {
@@ -44,6 +108,18 @@ export class BorrowerRequestError extends Error {
     this.name = 'BorrowerRequestError'
     this.status = status
     this.fieldErrors = fieldErrors
+  }
+}
+
+export class AnnualBorrowerImportRequestError extends Error {
+  readonly status: number
+  readonly errors: AnnualBorrowerImportErrors
+
+  constructor(status: number, errors: AnnualBorrowerImportErrors) {
+    super(`Annual borrower import failed (${status})`)
+    this.name = 'AnnualBorrowerImportRequestError'
+    this.status = status
+    this.errors = errors
   }
 }
 
@@ -74,22 +150,37 @@ export async function fetchBorrowers(
   page = 1,
   search = '',
   signal?: AbortSignal,
+  filters?: BorrowerFilters,
 ): Promise<PaginatedBorrowers> {
   const params = new URLSearchParams({ page: page.toString() })
+
   if (search.trim()) {
     params.set('search', search.trim())
+  }
+
+  if (filters?.eligibility_status) {
+    params.set('eligibility_status', filters.eligibility_status)
+  }
+
+  if (filters?.standing) {
+    params.set('standing', filters.standing)
+  }
+
+  if (filters?.active_loans) {
+    params.set('active_loans', filters.active_loans)
   }
 
   const response = await sessionFetch(`${apiBaseUrl}/borrowers/?${params}`, {
     credentials: 'include',
     signal,
   })
+
   if (!response.ok) {
     throw new BorrowerRequestError(response.status)
   }
+
   return response.json() as Promise<PaginatedBorrowers>
 }
-
 export async function fetchBorrowerDetails(
   borrowerId: number,
   signal?: AbortSignal,
@@ -161,4 +252,31 @@ export async function updateBorrower(
   }
 
   return response.json() as Promise<BorrowerDetailsRecord>
+}
+
+export async function importAnnualBorrowerRoster(
+  file: File,
+): Promise<AnnualBorrowerImportResult> {
+  const csrfToken =
+    typeof document !== 'undefined'
+      ? document.cookie
+          .split('; ')
+          .find((row) => row.startsWith('csrftoken='))
+          ?.slice('csrftoken='.length)
+      : undefined
+  const body = new FormData()
+  body.set('file', file)
+
+  const response = await sessionFetch(`${apiBaseUrl}/borrowers/annual-import/`, {
+    method: 'POST',
+    headers: csrfToken ? { 'X-CSRFToken': decodeURIComponent(csrfToken) } : {},
+    credentials: 'include',
+    body,
+  })
+
+  if (!response.ok) {
+    const errors = await response.json() as AnnualBorrowerImportErrors
+    throw new AnnualBorrowerImportRequestError(response.status, errors)
+  }
+  return response.json() as Promise<AnnualBorrowerImportResult>
 }

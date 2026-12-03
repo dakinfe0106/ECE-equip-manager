@@ -19,7 +19,7 @@ const borrower: BorrowerDetailsViewModel = {
   borrower_id: 42,
   borrower_name: 'Jordan Smith',
   unb_id: '0000142',
-  standing: 'Overdue',
+  standing: 'overdue',
 }
 
 const firstFlag: DamageFlag = {
@@ -167,13 +167,14 @@ describe('BorrowerDetailsWorkflow', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
     expect(screen.getByRole('dialog', { name: 'Manage damage flags' })).toBeTruthy()
     expect(screen.getByText('2')).toBeTruthy()
+    expect(screen.getByText('Final warning')).toBeTruthy()
     expect(screen.getByText('Oscilloscope')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Close damage flag management' }))
 
     expect(screen.getByRole('dialog', { name: 'Jordan Smith' })).toBeTruthy()
     expect(screen.getByText('0000142')).toBeTruthy()
     expect(screen.getByText('2 unresolved incidents')).toBeTruthy()
-    expect(screen.getByText('Final warning')).toBeTruthy()
+    expect(screen.queryByText('Final warning')).toBeNull()
     expect(screen.queryByText(/Overall eligibility/i)).toBeNull()
   })
 

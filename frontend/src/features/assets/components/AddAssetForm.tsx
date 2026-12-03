@@ -43,8 +43,8 @@ export default function AddAssetForm({
   isModal = false,
 }: AddAssetFormProps) {
   const navigate = useNavigate()
-  const [assetIdentifier, setAssetIdentifier] = useState('')
   const [name, setName] = useState('')
+  const [serialNumber, setSerialNumber] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [equipmentTypeId, setEquipmentTypeId] = useState('')
   const [acquisitionDate, setAcquisitionDate] = useState('')
@@ -108,7 +108,7 @@ export default function AddAssetForm({
 
     const hasCategory = isCreatingCategory ? newCategoryName.trim() : categoryId
     const hasType = isCreatingType ? newTypeName.trim() : equipmentTypeId
-    if (!assetIdentifier.trim() || !name.trim() || !hasCategory || !hasType) {
+    if (!name.trim() || !hasCategory || !hasType) {
       setError('Please complete all required fields.')
       return
     }
@@ -136,8 +136,8 @@ export default function AddAssetForm({
       }
 
       const asset = await createAsset({
-        asset_identifier: assetIdentifier.trim(),
         name: name.trim(),
+        serial_number: serialNumber.trim(),
         equipment_type_id: selectedTypeId,
         acquisition_date: acquisitionDate || null,
       })
@@ -146,8 +146,8 @@ export default function AddAssetForm({
         return
       }
       setSuccessMessage(`Asset ${asset.asset_identifier} was added successfully.`)
-      setAssetIdentifier('')
       setName('')
+      setSerialNumber('')
       setCategoryId('')
       setEquipmentTypeId('')
       setEquipmentTypes([])
@@ -171,7 +171,7 @@ export default function AddAssetForm({
             ? <h2 id="add-asset-title">Add Asset</h2>
             : <h1 id="add-asset-title">Add New Asset</h1>}
           <p className="add-asset__description">
-            Enter the details below to register an equipment asset.
+            Enter the details below to register an equipment asset. The Asset ID is generated automatically.
           </p>
         </div>
         {isModal && onCancel && (
@@ -188,20 +188,6 @@ export default function AddAssetForm({
       <form className="add-asset__form" onSubmit={handleSubmit} noValidate>
         <div className="add-asset__grid">
           <div className="add-asset__field">
-            <label htmlFor="asset-id">Asset ID <span>*</span></label>
-            <input
-              id="asset-id"
-              name="asset_identifier"
-              value={assetIdentifier}
-              onChange={(event) => setAssetIdentifier(event.target.value)}
-              placeholder="e.g. ECE-001"
-              maxLength={100}
-              autoFocus={isModal}
-              required
-            />
-          </div>
-
-          <div className="add-asset__field">
             <label htmlFor="asset-name">Asset name <span>*</span></label>
             <input
               id="asset-name"
@@ -210,6 +196,7 @@ export default function AddAssetForm({
               onChange={(event) => setName(event.target.value)}
               placeholder="e.g. Digital Multimeter"
               maxLength={255}
+              autoFocus={isModal}
               required
             />
           </div>
@@ -320,6 +307,18 @@ export default function AddAssetForm({
               type="date"
               value={acquisitionDate}
               onChange={(event) => setAcquisitionDate(event.target.value)}
+            />
+          </div>
+
+          <div className="add-asset__field">
+            <label htmlFor="serial-number">Serial number</label>
+            <input
+              id="serial-number"
+              name="serial_number"
+              value={serialNumber}
+              onChange={(event) => setSerialNumber(event.target.value)}
+              placeholder="e.g. FLK-87V-12345"
+              maxLength={100}
             />
           </div>
         </div>
