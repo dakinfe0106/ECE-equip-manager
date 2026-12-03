@@ -2,17 +2,19 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
-from rest_framework import generics, status
+from rest_framework import generics, serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from equipmanager.excel import excel_response
-from users.permissions import InventoryRolePermissions
+from users.permissions import InventoryRolePermissions, StaffRolePermissions
 
 from .analytics_reports import availability_report
+from .imports import NO_FILE, ImportFileError, ImportTechnicianError, run_import
 from .models import Asset, Category, EquipmentType
 from .serializers import (
     AssetCreateSerializer,
@@ -358,3 +360,43 @@ class CategoryEquipmentTypeList(generics.ListAPIView):
             .select_related("category")
             .order_by("type_id")
         )
+
+
+class AssetImportOptionsSerializer(serializers.Serializer):
+    repair_technician_id = serializers.IntegerField(required=False, allow_null=True)
+
+
+class AssetImportBase(APIView):
+    """Spreadsheet import: Validate previews the import, Import runs it."""
+
+    permission_classes = (StaffRolePermissions,)
+    parser_classes = (MultiPartParser,)
+    commit = False
+    success_status = status.HTTP_200_OK
+
+    def post(self, request):
+        upload = request.FILES.get("file")
+        if upload is None:
+            raise ValidationError({"file": [NO_FILE]})
+        options = AssetImportOptionsSerializer(data=request.data)
+        options.is_valid(raise_exception=True)
+        try:
+            summary = run_import(
+                upload=upload,
+                repair_technician_id=options.validated_data.get("repair_technician_id"),
+                commit=self.commit,
+            )
+        except ImportFileError as exc:
+            raise ValidationError({"file": [exc.message]}) from exc
+        except ImportTechnicianError as exc:
+            raise ValidationError({"repair_technician_id": [exc.message]}) from exc
+        return Response(summary, status=self.success_status)
+
+
+class AssetImportValidate(AssetImportBase):
+    pass
+
+
+class AssetImport(AssetImportBase):
+    commit = True
+    success_status = status.HTTP_201_CREATED

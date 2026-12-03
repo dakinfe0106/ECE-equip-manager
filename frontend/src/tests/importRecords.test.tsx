@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrentUser } from '../features/auth/api'
 import { AuthContext, type AuthState } from '../features/auth/AuthContext'
@@ -163,6 +164,32 @@ describe('Equipment spreadsheet import', () => {
     expect(within(screen.getByRole('list', { name: 'New categories' })).getByText('Lab Kits')).toBeTruthy()
     expect(within(screen.getByRole('list', { name: 'New equipment types' })).getByText('Lab Kits · Digital')).toBeTruthy()
     expect(button('Confirm Import').disabled).toBe(true)
+  })
+
+  it('disables Cancel while the import is running', async () => {
+    vi.spyOn(api, 'validateImport').mockResolvedValue(summary())
+    vi.spyOn(api, 'confirmImport').mockReturnValue(new Promise(() => {}))
+    renderPanel()
+    await validated()
+
+    fireEvent.click(button('Confirm Import'))
+
+    expect(screen.getByRole('status').textContent).toBe('Importing…')
+    expect(button('Cancel').disabled).toBe(true)
+  })
+
+  it('lets the same file be chosen again after editing it', async () => {
+    vi.spyOn(api, 'validateImport').mockResolvedValue(summary())
+    renderPanel()
+    const input = screen.getByLabelText('Workbook (.xlsx)') as HTMLInputElement
+    await userEvent.upload(input, fileA)
+    fireEvent.click(button('Validate'))
+    await screen.findByRole('heading', { name: 'Preview' })
+
+    await userEvent.upload(input, fileA)
+
+    expect(screen.queryByRole('heading', { name: 'Preview' })).toBeNull()
+    expect(button('Validate').disabled).toBe(false)
   })
 
   it('shows request errors as an alert and keeps the file', async () => {

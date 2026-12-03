@@ -109,7 +109,12 @@ export default function EquipmentSpreadsheetImport() {
       <p id="import-workbook-label" className={`${labelClassName} mt-4`}>Workbook (.xlsx)</p>
       <label className="flex min-h-[120px] cursor-pointer flex-col items-center justify-center rounded-[10px] border border-dashed border-input px-4 text-center text-muted focus-within:outline-2 focus-within:outline-primary">
         <input key={inputKey} type="file" accept=".xlsx" aria-labelledby="import-workbook-label" className="sr-only"
-          disabled={busy} onChange={event => reset(event.target.files?.[0] ?? null)} />
+          disabled={busy} onChange={event => {
+            const next = event.target.files?.[0] ?? null
+            // Clear the input so choosing the same (edited) file again still fires a change.
+            event.target.value = ''
+            reset(next)
+          }} />
         <strong className="text-[12px] text-body">{file ? file.name : 'Choose an Excel workbook'}</strong>
         <span className="mt-1 text-[10px]">Each sheet becomes a category. Borrower columns are not imported.</span>
       </label>
@@ -136,7 +141,7 @@ export default function EquipmentSpreadsheetImport() {
       </div>
 
       <div className="mt-3 flex flex-wrap justify-end gap-2">
-        <button type="button" className={buttonClassNames.secondary}
+        <button type="button" className={buttonClassNames.secondary} disabled={phase === 'importing'}
           onClick={() => { reset(null); setInputKey(key => key + 1) }}>Cancel</button>
         <button type="button" className={buttonClassNames.secondary} disabled={!file || busy}
           onClick={() => { void run('validate') }}>Validate</button>

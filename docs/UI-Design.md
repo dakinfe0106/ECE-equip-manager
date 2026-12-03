@@ -34,14 +34,14 @@ The sidebar has a **Workspace** group and, for Administrators only, an **Adminis
 | Borrowers | `/borrowers` | Technician, Administrator | Active borrower list with search, backend-applied eligibility/standing/open-loan filters, manual registration, editable Borrower Name, and reviewed damage incident history/management. The compact table shows UNB ID, borrower name, eligibility status, standing, and count of open loans; long names truncate visually while remaining available in full. Effective names use a saved display name, then existing first/last names, then imported username. Eligibility is provisional: Eligible means current annual authorization, no overdue open loans, and fewer than three unresolved reviewed damage incidents; Ineligible means a known restriction; Unavailable means a required input is unknown. The UI states: “Eligibility is provisional. Certifications are not yet verified.” View Borrowing Records opens Lending with an exact borrower-specific UNB ID filter, independent from general search. |
 | Maintenance | `/maintenance` | Technician, Administrator | `maintenance-records/`; create, view, and completion workflows are integrated. |
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
-| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Inventory and lending exports are available via `assets/export/` and `loans/export/`. Equipment spreadsheet import remains pending. |
+| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Equipment spreadsheet import (`.xlsx`) via `assets/import/validate/` and `assets/import/`. Inventory and lending exports are available via `assets/export/` and `loans/export/`. |
 | Users & Access | `/users` | Administrator | `users/` |
 
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
 - Borrower search matches name, imported username, or UNB ID. The compact toolbar keeps search and Filters together on desktop. Filters opens a right-aligned popover with Eligibility Status, Standing, and Active Loans; its options remain drafts until Apply Filters is clicked. Applying filters submits them with the current search and returns to page one. Reset clears and applies all filters while retaining the search text and applied search. Closing without applying (close button, outside click, or Escape) discards draft filter changes. The button displays the number of applied filters. The popover remains within the viewport on small screens and is not clipped by the results panel; focus moves into it when opened and returns to the Filters button when dismissed with Escape or its close/apply controls. The backend filters before pagination. Borrower eligibility is explicitly provisional under currently implemented annual-authorization, overdue-loan, and reviewed-damage rules; it does not verify or imply equipment certifications. The prototype's sample eligibility/certification values are synthetic; the implemented borrower details use backend status values and do not display unprovided certification or loan details.
 - Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
-- **In-progress pages:** Users & Access displays "This page is still in progress." Import & Export supports annual borrower-list import and inventory/lending exports; equipment spreadsheet import remains pending. Navigation and direct page access follow the roles in the table above; frontend guards do not replace backend authorization.
+- **In-progress pages:** Users & Access displays "This page is still in progress." Import & Export supports annual borrower-list import, equipment spreadsheet import, and inventory/lending exports. Navigation and direct page access follow the roles in the table above; frontend guards do not replace backend authorization.
 - **Sidebar:** the desktop sidebar follows the prototype at 248px, with the brand mark, Workspace links, administrator-only Administration group, and signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
 
 ## 3. Design tokens
@@ -204,8 +204,8 @@ empty, and retryable error states replace mock data.
 ### Import & Export page
 
 The page has Import Records and Export Records tabs; `?tab=export` opens Export Records.
-Import Records supports annual borrower authorization-list uploads and retains the
-equipment spreadsheet-import placeholder. Annual list uploads accept comma-separated
+Import Records shows the annual borrower authorization-list upload and the equipment
+spreadsheet import side by side. Annual list uploads accept comma-separated
 `.txt` or `.csv` files with the exact `ID,Username,Year` header and a four-digit Year
 from 1000 through 9999; invalid uploads report file/row errors and do not replace the
 current authorization list or display success results. The upload uses the **Import
@@ -217,6 +217,12 @@ lists, with effective display names, UNB IDs, enrollment classification, and emp
 states. When deauthorized borrowers have open loans, a compact warning shows those
 borrowers, open-loan counts (including overdue loans, excluding returned loans), and
 exact borrower-filtered Lending links; the warning is hidden when there are none.
+The equipment spreadsheet import follows Upload, Validate, Import. **Validate** shows a
+preview (To add, Already in inventory, Rejected, added per type, new categories and
+types, ON LOAN rows, rejected rows) and saves nothing. When the preview has IN REPAIR
+rows, an **Assign repairs to** select is required (defaults to the signed-in
+Technician). **Confirm Import** is enabled only after a preview that adds rows, and
+choosing another file requires validating again. **Cancel** clears the file and summary.
 Export Records shows
 an Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,
