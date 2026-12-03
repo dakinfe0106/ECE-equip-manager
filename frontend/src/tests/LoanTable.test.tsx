@@ -1,5 +1,5 @@
 
- // @vitest-environment jsdom
+// @vitest-environment jsdom
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
@@ -94,8 +94,7 @@ describe('LoanTable', () => {
 
     render(<LoanTable loans={mockLoans} onSelectLoan={onSelectLoan} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'ThinkPad T14' }))
-
+    fireEvent.click(screen.getByRole('row', { name: 'View details for ThinkPad T14' }))
     expect(onSelectLoan).toHaveBeenCalledTimes(1)
     expect(onSelectLoan).toHaveBeenCalledWith(mockLoans[0])
   })
@@ -107,16 +106,35 @@ describe('LoanTable', () => {
   })
 
 
-   it('allows each asset to open its own loan record', () => {
+  it('allows each asset to open its own loan record', () => {
     const onSelectLoan = vi.fn()
 
     render(<LoanTable loans={mockLoans} onSelectLoan={onSelectLoan} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Thermal Camera' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Network Tester' }))
+    fireEvent.click(screen.getByRole('row', { name: 'View details for Thermal Camera' }))
+    fireEvent.click(screen.getByRole('row', { name: 'View details for Network Tester' }))
 
     expect(onSelectLoan).toHaveBeenNthCalledWith(1, mockLoans[1])
     expect(onSelectLoan).toHaveBeenNthCalledWith(2, mockLoans[2])
+  })
+
+  it('opens loan details using Enter and Space on a focused row', () => {
+    const onSelectLoan = vi.fn()
+
+    render(<LoanTable loans={mockLoans} onSelectLoan={onSelectLoan} />)
+
+    const row = screen.getByRole('row', {
+      name: 'View details for ThinkPad T14',
+    })
+
+    row.focus()
+    expect(document.activeElement).toBe(row)
+
+    fireEvent.keyDown(row, { key: 'Enter' })
+    fireEvent.keyDown(row, { key: ' ' })
+
+    expect(onSelectLoan).toHaveBeenCalledTimes(2)
+    expect(onSelectLoan).toHaveBeenCalledWith(mockLoans[0])
   })
 
 })

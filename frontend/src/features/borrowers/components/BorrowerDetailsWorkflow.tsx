@@ -36,7 +36,7 @@ interface BorrowerDetailsWorkflowProps {
   equipmentOptions?: DamageFlagEquipmentOption[]
   equipmentOptionsError?: string
   onRetryEquipmentOptions?: () => void
-  onSave?: (updatedData: { first_name: string }) => Promise<void> | void
+  onSave?: (updatedData: { display_name: string }) => Promise<void> | void
 }
 
 function getErrorMessage(error: unknown): string {
@@ -56,7 +56,6 @@ function toBorrowerIdentity(borrower: BorrowerDetailsViewModel): BorrowerIdentit
 
 function isForBorrower(flag: DamageFlag, borrower: BorrowerDetailsViewModel): boolean {
   return flag.borrower_id === borrower.borrower_id
-    && flag.borrower_name === borrower.borrower_name
 }
 
 export default function BorrowerDetailsWorkflow({

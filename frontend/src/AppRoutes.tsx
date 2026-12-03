@@ -10,12 +10,18 @@ import LoginPage from './pages/LoginPage'
 import RequireAuth from './features/auth/RequireAuth'
 import InProgressPage from './pages/InProgressPage'
 import AnalyticsPage from './pages/AnalyticsPage'
+import ImportExportPage from './pages/ImportExportPage'
+import SettingsPage from './pages/SettingsPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import { navigationItems } from './components/layout/navigation'
 
 export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       <Route element={<RequireAuth />}>
         <Route element={<App />}>
@@ -35,12 +41,17 @@ export default function AppRoutes() {
             <Route path="/borrowers" element={<BorrowersPage />} />
           </Route>
 
+          <Route element={<RequireAuth roles={['TECHNICIAN']} />}>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+
           <Route
             element={
               <RequireAuth roles={['ADMINISTRATOR', 'TECHNICIAN']} />
             }
           >
             <Route path="/loans" element={<LendingPage />} />
+            <Route path="/import-export" element={<ImportExportPage />} />
           </Route>
 
           <Route element={<RequireAuth roles={['ADMINISTRATOR', 'TECHNICIAN', 'FACULTY']} />}>
@@ -53,7 +64,8 @@ export default function AppRoutes() {
                 item.inProgress
                 && item.path !== '/maintenance'
                 && item.path !== '/borrowers'
-                && item.path !== '/loans',
+                && item.path !== '/loans'
+                && item.path !== '/import-export',
             )
             .map((item) => (
               <Route key={item.path} element={<RequireAuth roles={item.roles} />}>

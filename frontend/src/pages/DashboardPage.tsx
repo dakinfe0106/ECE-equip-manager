@@ -17,8 +17,8 @@ export default function DashboardPage() {
   const lendingRoles = navigationItems.find((item) => item.path === '/loans')?.roles
   const showLendingPreview = !!user && !!lendingRoles?.includes(user.role)
   const canViewMaintenance = !!user && hasPermission(user, 'maintenance.view_maintenancerecord')
-  const lending = useLoans(defaultLoanFilters, '', 0, showLendingPreview)
-  const overdue = useLoans(overdueFilters, '', 0, showLendingPreview)
+  const lending = useLoans(defaultLoanFilters, '', 0, '', showLendingPreview)
+  const overdue = useLoans(overdueFilters, '', 0, '', showLendingPreview)
   const overdueCount = overdue.isLoading ? 'Loading…' : overdue.errorMessage ? 'Unavailable' : overdue.loans.length
 
   return (

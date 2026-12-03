@@ -22,3 +22,16 @@ class User(AbstractUser):
                 name='users_user_role_valid',
             ),
         )
+
+
+class LoginFailureWindow(models.Model):
+    """Short-lived, privacy-preserving failed-login state keyed by username and IP."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    window_started_at = models.DateTimeField()
+    locked_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = (models.Index(fields=('updated_at',), name='users_login_window_updated'),)

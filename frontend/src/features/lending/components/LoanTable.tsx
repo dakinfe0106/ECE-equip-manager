@@ -41,15 +41,23 @@ export default function LoanTable({
 
         <tbody>
           {loans.map((loan) => (
-            <tr key={loan.loan_id} className="hover:bg-page">
+            <tr
+              key={loan.loan_id}
+              onClick={() => onSelectLoan(loan)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onSelectLoan(loan)
+                }
+              }}
+              tabIndex={0}
+              aria-label={`View details for ${loan.equipment_name}`}
+              className="cursor-pointer hover:bg-page focus-visible:bg-page focus-visible:outline-2 focus-visible:outline-primary"
+            >
               <td className={cellClassName}>
-                <button
-                  type="button"
-                  onClick={() => onSelectLoan(loan)}
-                  className="font-[650] text-body hover:underline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-primary"
-                >
+                <span className="font-[650] text-body">
                   {loan.equipment_name}
-                </button>
+                </span>
               </td>
 
               <td className={`${cellClassName} font-[650] text-body`}>

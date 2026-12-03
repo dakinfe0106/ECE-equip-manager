@@ -13,7 +13,7 @@ export default function Sidebar() {
   const { displayName, avatarText } = getUserDisplay(user)
   const visibleItems = navigationItems.filter((item) => user && item.roles.includes(user.role))
   const workspaceItems = visibleItems.filter((item) => item.group === 'workspace')
-  const administrationItems = visibleItems.filter((item) => item.group === 'administration')
+  const technicianItems = visibleItems.filter((item) => item.group === 'technician')
 
   async function handleLogout() {
     if (isSigningOut) return
@@ -50,10 +50,10 @@ export default function Sidebar() {
       <nav className="min-h-0 flex-1 overflow-y-auto" aria-label="Main navigation">
         <p className="mx-[11px] mt-2 mb-2 text-[10px] font-bold tracking-[0.12em] text-sidebar-label uppercase max-[760px]:hidden">Workspace</p>
         {workspaceItems.map(renderItem)}
-        {administrationItems.length > 0 && (
-          <div role="group" aria-label="Administration" className="mt-6 border-t border-sidebar-line pt-4">
-            <p className="mx-[11px] mb-2 text-[10px] font-bold tracking-[0.12em] text-sidebar-label uppercase max-[760px]:hidden">Administration</p>
-            {administrationItems.map(renderItem)}
+        {technicianItems.length > 0 && (
+          <div role="group" aria-label="Technician management" className="mt-6 border-t border-sidebar-line pt-4">
+            <p className="mx-[11px] mb-2 text-[10px] font-bold tracking-[0.12em] text-sidebar-label uppercase max-[760px]:hidden">Technician management</p>
+            {technicianItems.map(renderItem)}
           </div>
         )}
       </nav>

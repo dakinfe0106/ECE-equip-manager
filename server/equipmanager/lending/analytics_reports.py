@@ -5,7 +5,9 @@ from django.db.models import (
     DurationField,
     ExpressionWrapper,
     F,
+    OuterRef,
     Q,
+    Subquery,
     Sum,
     Value,
 )
@@ -14,7 +16,7 @@ from django.utils import timezone
 
 from inventory.models import Asset
 
-from .models import Borrower, Loan
+from .models import AnnualBorrowerRosterEntry, Borrower, Loan, borrower_display_name
 
 
 def available_loan_years():
@@ -121,6 +123,11 @@ def borrower_activity(
         equipment_type_id=equipment_type_id,
     )
     borrowers = Borrower.objects.annotate(
+        imported_username=Subquery(
+            AnnualBorrowerRosterEntry.objects.filter(borrower_id=OuterRef("pk"))
+            .order_by("-annual_roster__year")
+            .values("username")[:1]
+        ),
         full_name=Concat(
             "first_name",
             Value(" "),
@@ -153,9 +160,11 @@ def borrower_activity(
     if search:
         search_filter = (
             Q(unb_id__icontains=search)
+            | Q(display_name__icontains=search)
             | Q(first_name__icontains=search)
             | Q(last_name__icontains=search)
             | Q(full_name__icontains=search)
+            | Q(imported_username__icontains=search)
         )
         if search.isdecimal():
             search_filter |= Q(borrower_id=int(search))
@@ -165,6 +174,9 @@ def borrower_activity(
         {
             "borrower_id": borrower.borrower_id,
             "unb_id": borrower.unb_id,
+            "display_name": borrower_display_name(
+                borrower, imported_username=borrower.imported_username
+            ),
             "first_name": borrower.first_name,
             "last_name": borrower.last_name,
             "total_loans": borrower.total_loans,

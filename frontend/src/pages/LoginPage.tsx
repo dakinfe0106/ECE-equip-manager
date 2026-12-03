@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { useAuth } from '../features/auth/useAuth'
 import { describeAuthError } from '../features/auth/api'
 import { SessionStatus } from '../features/auth/RequireAuth'
@@ -69,6 +69,9 @@ export default function LoginPage() {
                 </svg>
               </button>}
             </div>
+          </div>
+          <div className="-mt-2 text-right">
+            <Link to="/forgot-password" className="text-xs font-semibold text-primary underline">Forgot password?</Link>
           </div>
           {error && <p role="alert" className="rounded-lg border border-[#f5cfcc] bg-[#fff0ef] px-3 py-2.5 text-xs text-[#a22920]">{error}</p>}
           <button type="submit" disabled={isSubmitting} className="mt-1 min-h-[38px] cursor-pointer rounded-lg bg-[#2f6fed] px-4 py-2.5 text-xs font-semibold text-white shadow-[0_4px_10px_rgba(47,111,237,0.22)] hover:bg-[#245fcf] disabled:cursor-wait disabled:opacity-65">
