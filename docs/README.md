@@ -519,13 +519,10 @@ All endpoints live under `/api/` and end with a trailing slash.
 | POST | `/api/borrowers/<borrower_id>/damage-flags/<damage_flag_id>/` | Technician or Administrator. Resolves an unresolved incident with a required `resolution_reason`; retains the incident in history. |
 | GET | `/api/loans/` | Technician or Administrator. Read-only loan history ordered by loan ID; supports `borrower_unb_id` for exact borrower-specific history (including active, overdue, and returned loans), status, expected-return date bounds, current asset status, and general search across borrower/asset details. The borrower filter combines with other filters and can be cleared in the Lending UI without changing them. |
 | GET | `/api/loans/export/` | Technician or Administrator. Downloads all loans with borrower details and Active/Overdue/Completed status as an Excel workbook; see [Record exports](Backend.md#record-exports). |
-<<<<<<< HEAD
-| POST | `/api/loans/` | Technician or Administrator. Checks out an available asset to an eligible borrower; accepts `{asset_id, borrower_id, expected_return_date}` and sets `Asset.status` to `On_Loan` transactionally. |
-| POST | `/api/assets/` | Technician or Administrator. Creates an asset from `{name, equipment_type_id}` (optional `serial_number` and `acquisition_date`) with an active equipment type. The Asset ID is generated (`EMS-000123`); sending `asset_identifier` returns `400`. Status starts as `Available`. |
-=======
 | POST | `/api/loans/` | Technician or Administrator. Checks out an available asset to a borrower authorized by the current annual list and meeting existing overdue/damage restrictions; accepts `{asset_id, borrower_id, expected_return_date}` and sets `Asset.status` to `On_Loan` transactionally. Certification verification remains pending client input. |
-| POST | `/api/assets/` | Authenticated. Creates an asset with an active `equipment_type_id`; status starts as `Available`. |
->>>>>>> 6cd8b40b8dd338e0eefe8e5a316c1f555dce2564
+| POST | `/api/assets/` | Technician or Administrator. Creates an asset from `{name, equipment_type_id}` (optional `serial_number` and `acquisition_date`) with an active equipment type. The Asset ID is generated (`EMS-000123`); sending `asset_identifier` returns `400`. Status starts as `Available`. |
+| POST | `/api/assets/import/validate/` | Technician or Administrator. Previews an equipment spreadsheet (`.xlsx`) import without saving; multipart `file` and optional `repair_technician_id`. See [Record imports](Backend.md#record-imports). |
+| POST | `/api/assets/import/` | Technician or Administrator. Runs the equipment spreadsheet import and returns `201` with the same summary; adds new assets only. See [Record imports](Backend.md#record-imports). |
 | GET | `/api/assets/export/` | Technician or Administrator. Downloads active inventory, including Retired assets, as an Excel workbook; see [Record exports](Backend.md#record-exports). |
 | GET | `/api/assets/<asset_id>/` | Authenticated. Returns one asset. |
 | PATCH | `/api/assets/<asset_id>/` | Authenticated asset edit; accepts `name`, `serial_number`, and `acquisition_date` only. |
