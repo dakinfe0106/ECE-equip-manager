@@ -855,18 +855,6 @@ Frontend variables:
 
 `DJANGO_HTTPS_DEPLOYMENT=True` trusts Railway's `X-Forwarded-Proto` header and marks the session and CSRF cookies `Secure` and `SameSite=None`. Browsers treat each `*.up.railway.app` domain as a separate site, so session login across the two services needs these cookie settings. Leave it `False` for local HTTP development.
 
-### Demo data
-
-To fill an **empty** database with synthetic data for testing or demos, run:
-
-```bash
-python manage.py seed_demo_data
-```
-
-On Railway, run it from `railway ssh` on the backend service as `/app/.venv/bin/python manage.py seed_demo_data`. It creates 100 assets across 6 categories, 40 borrowers, about six months of loan history (including current and overdue loans), maintenance records, and damage flags at each warning level. Asset IDs and borrower UNB IDs start with `DEMO-`. Maintenance and damage records name a `demo.technician` user that cannot sign in.
-
-The command refuses to run if the database already has categories, assets, borrowers, or loans, and it writes everything in one transaction. It does not delete anything: to remove demo data from a test deployment, replace the test database (on Railway, delete the Postgres service and add a new one), then rerun migrations and `createsuperuser`.
-
 The deployment owner applies migrations to the deployment database (see [docs/Architecture.md](Architecture.md)), for example with `python manage.py migrate` from a shell on the backend service (`railway ssh`). A new database also needs a first account: run `python manage.py createsuperuser` there. `railway run` executes on your own machine and cannot reach Railway's private database host.
 
 ---
