@@ -620,20 +620,28 @@ nothing (`200`). `POST /api/assets/import/` runs it (`201`). Both use
 `users.permissions.StaffRolePermissions` and take a multipart `file` (`.xlsx`) and an
 optional `repair_technician_id`. Errors are `400 {"file": [...]}` or
 `400 {"repair_technician_id": [...]}`. Both return the same summary: totals, created
-categories and types, per-sheet and per-type counts, ON LOAN rows, and rejected rows.
+categories and types, per-sheet and per-category-and-type counts, On loan rows, and
+rejected rows.
 
 - `inventory/imports.py` holds the parser (`parse_workbook`), the planner (`plan_import`)
   and the service (`run_import`).
-- Each visible sheet is a category; columns `Type`, `Name`, `Status` are required and
-  `Aquired`/`Acquired` is optional. Borrower, Check-out and Return columns are never read.
+- Headers ignore case and spacing. Required: `Type` (or `Equipment Type`), `Name`,
+  `Status`. Optional: `Category`, `Serial Number`, `Acquisition Date` (or
+  `Aquired`/`Acquired`). Other columns, including `Asset ID` and Borrower, Check-out and
+  Return, are never read. The client's equipment list and the inventory export both import.
+- A row's category is its `Category` cell, which is then required; without that column,
+  the sheet name is the category.
+- Statuses: Available; On loan; In Repair or Under maintenance; Retired (case, spaces and
+  underscores ignored).
 - Categories and types are matched with `Category.find_conflict` and
   `EquipmentType.find_conflict`. An archived match rejects its rows.
-- Rows are grouped by category, type, name (ignoring case) and acquired date. Existing
+- Rows are grouped by category, type, name and serial number (both ignoring case) and
+  acquisition date. Existing
   assets in the group, of any status and archived ones included, are counted; only the
   last rows beyond that count are added.
 - An import is one transaction and holds the advisory lock `IMPORT_LOCK_KEY` (80001), so
   concurrent imports run one at a time.
-- IN REPAIR rows are created through `maintenance.services.start_maintenance` (Repair,
+- In Repair and Under maintenance rows are created through `maintenance.services.start_maintenance` (Repair,
   Medium, today) for `repair_technician_id`, which must be an active Technician and is
   required when the import adds such rows.
 - Limits: 5 MB, 5,000 data rows; summary lists show at most 500 entries (totals are exact).

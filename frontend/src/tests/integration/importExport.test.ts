@@ -51,7 +51,7 @@ describe('Import records API', () => {
     categories_created: ['Lab Kits'],
     types_created: [{ category: 'Lab Kits', name: 'Digital' }],
     sheets: [{ name: 'Lab Kits', added: 1, skipped: 0, rejected: 0 }],
-    groups: [{ sheet: 'Lab Kits', type: 'Digital', added: 1, skipped: 0 }],
+    groups: [{ category: 'Lab Kits', type: 'Digital', added: 1, skipped: 0 }],
     flagged: [],
     rejected: [],
   }

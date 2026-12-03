@@ -37,7 +37,7 @@ export default function ImportSummaryView({ summary, done }: { summary: ImportSu
         ))}
       </dl>
       <SummaryList title="Added per type"
-        items={summary.groups.map(group => `${group.sheet} · ${group.type}: ${group.added}`)} />
+        items={summary.groups.map(group => `${group.category} · ${group.type}: ${group.added}`)} />
       <SummaryList title="New categories" items={summary.categories_created} />
       <SummaryList title="New equipment types"
         items={summary.types_created.map(type => `${type.category} · ${type.name}`)} />

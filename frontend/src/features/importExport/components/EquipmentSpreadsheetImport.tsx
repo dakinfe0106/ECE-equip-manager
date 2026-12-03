@@ -88,6 +88,14 @@ export default function EquipmentSpreadsheetImport() {
   const canConfirm = !busy && preview !== null && result === null && preview.totals.added > 0
     && (repairs === 0 || technicianId !== '')
   const currentStep = result ? -1 : preview ? 2 : file ? 1 : 0
+  const noTechnicians = technicians !== null && technicians.length === 0
+  const confirmHint = busy || result || !file ? ''
+    : !preview ? 'Click Validate to check the workbook.'
+      : preview.totals.added === 0 ? 'Nothing new to add from this workbook.'
+        : repairs > 0 && noTechnicians ? 'No active technicians. Add a Technician account before importing repairs.'
+          : repairs > 0 && technicianId === ''
+            ? `Choose a technician for the ${repairs} repair ${repairs === 1 ? 'record' : 'records'}.`
+            : ''
 
   return (
     <article aria-labelledby="equipment-spreadsheet-import-title" className="min-w-0 rounded-[9px] border border-line p-4">
@@ -116,10 +124,10 @@ export default function EquipmentSpreadsheetImport() {
             reset(next)
           }} />
         <strong className="text-[12px] text-body">{file ? file.name : 'Choose an Excel workbook'}</strong>
-        <span className="mt-1 text-[10px]">Each sheet becomes a category. Borrower columns are not imported.</span>
+        <span className="mt-1 text-[10px]">Uses the Category column, or the sheet name if there is none. Borrower columns are not imported.</span>
       </label>
 
-      {preview && repairs > 0 && (
+      {preview && repairs > 0 && !noTechnicians && (
         <div className="mt-4">
           <label htmlFor="import-repair-technician" className={labelClassName}>Assign repairs to</label>
           <select id="import-repair-technician" className={fieldClassName} value={technicianId} disabled={busy}
@@ -138,6 +146,7 @@ export default function EquipmentSpreadsheetImport() {
         {phase === 'importing' && <p role="status" className="m-0 text-primary">Importing…</p>}
         {!busy && result && <p role="status" className="m-0 text-success">Imported {result.totals.added} assets.</p>}
         {!busy && error && <p role="alert" className="m-0 text-danger">{error}</p>}
+        {confirmHint && <p id="import-confirm-hint" className="m-0 text-subtle">{confirmHint}</p>}
       </div>
 
       <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -146,6 +155,7 @@ export default function EquipmentSpreadsheetImport() {
         <button type="button" className={buttonClassNames.secondary} disabled={!file || busy}
           onClick={() => { void run('validate') }}>Validate</button>
         <button type="button" className={buttonClassNames.primary} disabled={!canConfirm}
+          aria-describedby={confirmHint ? 'import-confirm-hint' : undefined}
           onClick={() => { void run('confirm') }}>Confirm Import</button>
       </div>
 

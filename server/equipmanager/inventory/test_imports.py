@@ -191,6 +191,83 @@ def test_sheet_name_without_letters_rejects_rows():
     assert parsed.rejected == [Rejection("---", 2, "Sheet name must contain a letter or number.")]
 
 
+
+EXPORT_HEADER = (
+    "Asset ID", "Name", "Serial Number", "Category", "Equipment Type", "Acquisition Date", "Status",
+)
+
+
+def test_reads_the_inventory_export_layout():
+    upload = workbook_file({
+        "Inventory": [
+            EXPORT_HEADER,
+            ("EMS-000001", "Dell Latitude", "SN-1", "Computers", "Laptop", date(2023, 1, 5), "Available"),
+            ("EMS-000002", "Fluke 117", None, "Test Bench", "Multimeter", None, "On loan"),
+            ("EMS-000003", "Rigol DS1054", "SN-3", "Test Bench", "Oscilloscope", None, "Under maintenance"),
+            ("EMS-000004", "Old Kit", "", "Lab Kits", "Digital", None, "Retired"),
+        ]
+    })
+
+    parsed = parse_workbook(upload)
+
+    assert parsed.rejected == []
+    assert [(r.category, r.type_name, r.name, r.serial) for r in parsed.rows] == [
+        ("Computers", "Laptop", "Dell Latitude", "SN-1"),
+        ("Test Bench", "Multimeter", "Fluke 117", ""),
+        ("Test Bench", "Oscilloscope", "Rigol DS1054", "SN-3"),
+        ("Lab Kits", "Digital", "Old Kit", ""),
+    ]
+    assert [(r.status, r.on_loan) for r in parsed.rows] == [
+        (Asset.Status.AVAILABLE, False),
+        (Asset.Status.AVAILABLE, True),
+        (Asset.Status.UNDER_MAINTENANCE, False),
+        (Asset.Status.RETIRED, False),
+    ]
+    assert parsed.rows[0].acquired == date(2023, 1, 5)
+
+
+def test_status_accepts_stored_values():
+    upload = workbook_file({
+        "Lab Kits": [HEADER, row(status="Under_Maintenance"), row(status="On_Loan")]
+    })
+
+    parsed = parse_workbook(upload)
+
+    assert [(r.status, r.on_loan) for r in parsed.rows] == [
+        (Asset.Status.UNDER_MAINTENANCE, False),
+        (Asset.Status.AVAILABLE, True),
+    ]
+
+
+def test_sheet_name_is_the_category_without_a_category_column():
+    parsed = parse_workbook(workbook_file({"Lab Kits": [HEADER, row()]}))
+
+    assert parsed.rows[0].category == "Lab Kits"
+    assert parsed.rows[0].serial == ""
+
+
+def test_category_column_cells_are_checked():
+    header = ("Category", "Type", "Name", "Status", "Serial Number")
+    upload = workbook_file({
+        "---": [
+            header,
+            (None, "Digital", "Kit A", "Available", None),
+            ("---", "Digital", "Kit B", "Available", None),
+            ("Lab Kits", "Digital", "Kit C", "Available", "x" * 101),
+            ("Lab Kits", "Digital", "Kit D", "Available", None),
+        ]
+    })
+
+    parsed = parse_workbook(upload)
+
+    assert [(r.row, r.reason) for r in parsed.rejected] == [
+        (2, "Category is required."),
+        (3, "Category must contain a letter or number."),
+        (4, "Serial Number is longer than 100 characters."),
+    ]
+    assert [(r.sheet, r.category, r.name) for r in parsed.rows] == [("---", "Lab Kits", "Kit D")]
+
+
 def test_corrupt_sheet_is_unreadable():
     import zipfile
 
@@ -355,6 +432,37 @@ def test_archived_category_or_type_rejects_rows(digital):
     assert ("labkit", "oscilloscope") not in result.type_for
 
 
+
+@pytest.mark.django_db
+def test_category_column_decides_the_category(digital):
+    header = ("Category", "Type", "Name", "Status")
+    result = plan({
+        "Inventory": [header, ("Lab Kits", "Digital", "Kit A", "Available"), ("Computers", "Laptop", "Dell", "Available")],
+    })
+
+    assert result.category_for == {"labkit": digital.category, "computer": None}
+    assert result.category_names == {"labkit": "Lab Kit", "computer": "Computers"}
+    assert result.type_for == {("labkit", "digital"): digital, ("computer", "laptop"): None}
+
+
+@pytest.mark.django_db
+def test_serial_number_is_part_of_the_match(digital):
+    existing_assets(digital, 1, serial_number="SN-1")
+    header = ("Type", "Name", "Acquired", "Status", "Serial Number")
+
+    result = plan({
+        "Lab Kits": [
+            header,
+            ("Digital", "Digital Kit", JUNE_8, "Available", "SN-2"),
+            ("Digital", "Digital Kit", JUNE_8, "Available", None),
+            ("Digital", "Digital Kit", JUNE_8, "Available", " sn-1 "),
+        ],
+    })
+
+    assert [r.row for r in result.skipped] == [4]
+    assert [r.row for r in result.to_add] == [2, 3]
+
+
 @pytest.mark.django_db
 def test_parser_rejections_carry_through():
     result = plan({"Lab Kits": [HEADER, row(status="BROKEN"), row()]})
@@ -411,7 +519,7 @@ def test_preview_saves_nothing():
     assert summary["categories_created"] == ["Lab Kits"]
     assert summary["types_created"] == [{"category": "Lab Kits", "name": "Digital"}]
     assert summary["sheets"] == [{"name": "Lab Kits", "added": 4, "skipped": 0, "rejected": 0}]
-    assert summary["groups"] == [{"sheet": "Lab Kits", "type": "Digital", "added": 4, "skipped": 0}]
+    assert summary["groups"] == [{"category": "Lab Kits", "type": "Digital", "added": 4, "skipped": 0}]
     assert record_counts() == before
 
 
@@ -465,7 +573,7 @@ def test_extended_workbook_adds_only_new_rows():
 
     assert summary["totals"]["added"] == 2
     assert Asset.objects.count() == 6
-    assert summary["groups"] == [{"sheet": "Lab Kits", "type": "Digital", "added": 2, "skipped": 4}]
+    assert summary["groups"] == [{"category": "Lab Kits", "type": "Digital", "added": 2, "skipped": 4}]
 
 
 @pytest.mark.django_db
@@ -545,6 +653,69 @@ def test_summary_lists_sheets_in_workbook_order():
         {"category": "Bench Tools", "name": "Heat Gun"},
         {"category": "Lab Kits", "name": "Digital"},
     ]
+
+
+
+@pytest.mark.django_db
+def test_inventory_export_imports_back():
+    from rest_framework.test import APIClient
+
+    labs = Category.objects.create(name="Lab Kits")
+    bench = Category.objects.create(name="Test Bench")
+    digital = EquipmentType.objects.create(category=labs, name="Digital")
+    meter = EquipmentType.objects.create(category=bench, name="Multimeter")
+    Asset.objects.create(type=digital, name="Kit A", serial_number="SN-1", acquisition_date=JUNE_8)
+    Asset.objects.create(type=digital, name="Kit A", serial_number="SN-2", acquisition_date=JUNE_8)
+    Asset.objects.create(type=meter, name="Fluke 117", status=Asset.Status.ON_LOAN)
+    Asset.objects.create(type=meter, name="Fluke 87", status=Asset.Status.UNDER_MAINTENANCE)
+    Asset.objects.create(type=meter, name="Fluke 17", status=Asset.Status.RETIRED)
+    technician = make_user("import-tech")
+    client = APIClient()
+    client.force_authenticate(user=technician)
+    exported = client.get("/api/assets/export/")
+    assert exported.status_code == 200
+
+    def upload():
+        return SimpleUploadedFile("export.xlsx", exported.content)
+
+    def inventory():
+        return sorted(
+            (a.type.category.name, a.type.name, a.name, a.serial_number, a.acquisition_date, a.status)
+            for a in Asset.objects.select_related("type__category")
+        )
+
+    before = inventory()
+    again = run_import(upload=upload(), repair_technician_id=technician.pk, commit=True)
+    assert again["totals"] == {"rows": 5, "added": 0, "skipped": 5, "rejected": 0, "repairs": 0}
+
+    Asset.objects.all().delete()
+    EquipmentType.objects.all().delete()
+    Category.objects.all().delete()
+    rebuilt = run_import(upload=upload(), repair_technician_id=technician.pk, commit=True)
+
+    assert rebuilt["totals"] == {"rows": 5, "added": 5, "skipped": 0, "rejected": 0, "repairs": 1}
+    assert rebuilt["categories_created"] == ["Lab Kits", "Test Bench"]
+    # On loan comes back Available and listed for checkout; everything else matches.
+    expected = sorted(
+        (*item[:5], Asset.Status.AVAILABLE if item[5] == Asset.Status.ON_LOAN else item[5]) for item in before
+    )
+    assert inventory() == expected
+    assert [f["name"] for f in rebuilt["flagged"]] == ["Fluke 117"]
+    assert MaintenanceRecord.objects.get().asset.name == "Fluke 87"
+
+
+@pytest.mark.django_db
+def test_summary_groups_by_category_column():
+    header = ("Category", "Type", "Name", "Status")
+    summary = run({
+        "Inventory": [header, ("Lab Kits", "Digital", "Kit A", "Available"), ("Computers", "Laptop", "Dell", "Available")],
+    }, commit=False)
+
+    assert summary["groups"] == [
+        {"category": "Lab Kits", "type": "Digital", "added": 1, "skipped": 0},
+        {"category": "Computers", "type": "Laptop", "added": 1, "skipped": 0},
+    ]
+    assert summary["sheets"] == [{"name": "Inventory", "added": 2, "skipped": 0, "rejected": 0}]
 
 
 @pytest.mark.django_db(transaction=True)

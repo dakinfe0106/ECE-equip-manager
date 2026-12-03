@@ -34,7 +34,7 @@ export interface ImportSummary {
   categories_created: string[]
   types_created: { category: string; name: string }[]
   sheets: { name: string; added: number; skipped: number; rejected: number }[]
-  groups: { sheet: string; type: string; added: number; skipped: number }[]
+  groups: { category: string; type: string; added: number; skipped: number }[]
   flagged: { sheet: string; row: number; name: string; asset_identifier: string | null; reason: string }[]
   rejected: { sheet: string; row: number; reason: string }[]
 }

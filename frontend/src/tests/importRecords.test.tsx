@@ -21,7 +21,7 @@ function summary(overrides: Partial<api.ImportSummary['totals']> = {}, extra: Pa
     categories_created: ['Lab Kits'],
     types_created: [{ category: 'Lab Kits', name: 'Digital' }],
     sheets: [{ name: 'Lab Kits', added: 4, skipped: 0, rejected: 0 }],
-    groups: [{ sheet: 'Lab Kits', type: 'Digital', added: 4, skipped: 0 }],
+    groups: [{ category: 'Lab Kits', type: 'Digital', added: 4, skipped: 0 }],
     flagged: [],
     rejected: [],
     ...extra,
@@ -42,6 +42,10 @@ function chooseFile(file: File) {
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
 const count = (label: string) => screen.getByText(label).nextElementSibling?.textContent
+const confirmHint = () => {
+  const id = button('Confirm Import').getAttribute('aria-describedby')
+  return id ? document.getElementById(id)?.textContent : null
+}
 
 async function validated(file = fileA) {
   chooseFile(file)
@@ -55,11 +59,16 @@ describe('Equipment spreadsheet import', () => {
 
     expect(button('Validate').disabled).toBe(true)
     expect(button('Confirm Import').disabled).toBe(true)
+    expect(screen.getByText(/Uses the Category column, or the sheet name if there is none\./)).toBeTruthy()
+
+    chooseFile(fileA)
+
+    expect(confirmHint()).toBe('Click Validate to check the workbook.')
   })
 
   it('validates the chosen file and shows the preview', async () => {
     const validate = vi.spyOn(api, 'validateImport').mockResolvedValue(summary({ added: 3, skipped: 1 }, {
-      groups: [{ sheet: 'Lab Kits', type: 'Digital', added: 3, skipped: 1 }],
+      groups: [{ category: 'Lab Kits', type: 'Digital', added: 3, skipped: 1 }],
     }))
     const confirm = vi.spyOn(api, 'confirmImport')
     renderPanel()
@@ -95,6 +104,7 @@ describe('Equipment spreadsheet import', () => {
     await validated()
 
     expect(button('Confirm Import').disabled).toBe(true)
+    expect(confirmHint()).toBe('Nothing new to add from this workbook.')
   })
 
   it('asks for a repair technician when the preview has repairs', async () => {
@@ -111,8 +121,35 @@ describe('Equipment spreadsheet import', () => {
 
     expect(select.value).toBe('')
     expect(button('Confirm Import').disabled).toBe(true)
+    expect(confirmHint()).toBe('Choose a technician for the 2 repair records.')
     fireEvent.change(select, { target: { value: '8' } })
     expect(button('Confirm Import').disabled).toBe(false)
+    expect(confirmHint()).toBeNull()
+  })
+
+  it('says so when there are no active technicians for the repairs', async () => {
+    vi.spyOn(api, 'validateImport').mockResolvedValue(summary({ repairs: 1 }))
+    vi.spyOn(maintenanceApi, 'fetchMaintenanceTechnicians').mockResolvedValue([])
+    renderPanel(administrator)
+
+    await validated()
+
+    await waitFor(() => expect(confirmHint())
+      .toBe('No active technicians. Add a Technician account before importing repairs.'))
+    expect(screen.queryByLabelText('Assign repairs to')).toBeNull()
+    expect(button('Confirm Import').disabled).toBe(true)
+  })
+
+  it('lists added counts by category and type', async () => {
+    vi.spyOn(api, 'validateImport').mockResolvedValue(summary({}, {
+      groups: [{ category: 'Computers', type: 'Laptop', added: 4, skipped: 0 }],
+    }))
+    renderPanel()
+
+    await validated()
+
+    const perType = screen.getByRole('list', { name: 'Added per type' })
+    expect(within(perType).getByText('Computers · Laptop: 4')).toBeTruthy()
   })
 
   it('defaults the repair technician to the signed-in Technician', async () => {

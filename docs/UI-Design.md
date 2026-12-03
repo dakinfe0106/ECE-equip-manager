@@ -225,8 +225,9 @@ The equipment spreadsheet import follows Upload, Validate, Import. **Validate** 
 preview (To add, Already in inventory, Rejected, added per type, new categories and
 types, ON LOAN rows, rejected rows) and saves nothing. When the preview has IN REPAIR
 rows, an **Assign repairs to** select is required (defaults to the signed-in
-Technician). **Confirm Import** is enabled only after a preview that adds rows, and
-choosing another file requires validating again. **Cancel** clears the file and summary.
+Technician); with no active Technicians, a message replaces it. **Confirm Import** is
+enabled only after a preview that adds rows, and a line beside the buttons says what is
+still needed. Choosing another file requires validating again. **Cancel** clears the file and summary.
 Export Records shows
 an Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,

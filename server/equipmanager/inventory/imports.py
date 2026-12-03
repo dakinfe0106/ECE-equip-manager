@@ -17,6 +17,7 @@ from .models import Asset, Category, EquipmentType, reserve_asset_identifiers
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 5000
 MAX_TEXT_LENGTH = 255
+MAX_SERIAL_LENGTH = 100
 SUMMARY_LIST_LIMIT = 500
 # Serializes committed imports so two uploads of the same file add assets once.
 IMPORT_LOCK_KEY = 80_001
@@ -31,6 +32,7 @@ SHEET_NAME_NEEDS_ALNUM = "Sheet name must contain a letter or number."
 REQUIRED = "{field} is required."
 NEEDS_ALNUM = "{field} must contain a letter or number."
 TOO_LONG = "{field} is longer than 255 characters."
+SERIAL_TOO_LONG = "Serial Number is longer than 100 characters."
 UNKNOWN_STATUS = "Unknown status '{value}'."
 BAD_DATE = "Acquired date is not a date."
 CATEGORY_ARCHIVED = "Category '{name}' is archived."
@@ -40,13 +42,26 @@ TECHNICIAN_REQUIRED = "Choose a technician for the repair records."
 TECHNICIAN_INVALID = "Choose an active technician."
 
 REQUIRED_COLUMNS = (("type", "Type"), ("name", "Name"), ("status", "Status"))
-ACQUIRED_HEADERS = ("aquired", "acquired")
+# Header (case and spacing ignored) -> column the import reads. Covers the
+# client's equipment list and this app's inventory export.
+HEADERS = {
+    "category": "category",
+    "type": "type",
+    "equipment type": "type",
+    "name": "name",
+    "serial number": "serial",
+    "status": "status",
+    "aquired": "acquired",
+    "acquired": "acquired",
+    "acquisition date": "acquired",
+}
 
 # Spreadsheet status -> (asset status, listed as on loan).
 STATUSES = {
     "available": (Asset.Status.AVAILABLE, False),
     "on loan": (Asset.Status.AVAILABLE, True),
     "in repair": (Asset.Status.UNDER_MAINTENANCE, False),
+    "under maintenance": (Asset.Status.UNDER_MAINTENANCE, False),
     "retired": (Asset.Status.RETIRED, False),
 }
 
@@ -73,6 +88,8 @@ class SheetRow:
     status: str
     on_loan: bool
     acquired: date | None
+    category: str  # the Category cell, or the sheet name when there is no Category column
+    serial: str
 
 
 @dataclass(frozen=True)
@@ -133,7 +150,7 @@ def _parse_sheet(sheet, parsed: ParsedWorkbook) -> None:
     sheet_problem = None
     if missing:
         sheet_problem = MISSING_COLUMN.format(sheet=sheet_name, column=missing[0])
-    elif not name_key(sheet_name):
+    elif "category" not in columns and not name_key(sheet_name):
         sheet_problem = SHEET_NAME_NEEDS_ALNUM
 
     for number, values in enumerate(rows, start=2):
@@ -157,10 +174,8 @@ def _columns(header) -> dict[str, int]:
     """Map the columns the import reads to their index; everything else is ignored."""
     columns = {}
     for index, value in enumerate(header):
-        key = str(value).strip().casefold() if value is not None else ""
-        if key in ACQUIRED_HEADERS:
-            key = "acquired"
-        if key in {"type", "name", "status", "acquired"} and key not in columns:
+        key = HEADERS.get(" ".join(_cell_text(value).split()).casefold())
+        if key is not None and key not in columns:
             columns[key] = index
     return columns
 
@@ -170,11 +185,15 @@ def _parse_row(sheet_name, number, values, columns) -> SheetRow:
         index = columns.get(key)
         return values[index] if index is not None and index < len(values) else None
 
+    category = _text(cell("category"), "Category") if "category" in columns else sheet_name
     type_name = _text(cell("type"), "Type")
     name = _text(cell("name"), "Name")
     status, on_loan = _status(cell("status"))
     acquired = _acquired(cell("acquired"))
-    return SheetRow(sheet_name, number, type_name, name, status, on_loan, acquired)
+    serial = normalize_text(_cell_text(cell("serial")))
+    if len(serial) > MAX_SERIAL_LENGTH:
+        raise _RowError(SERIAL_TOO_LONG)
+    return SheetRow(sheet_name, number, type_name, name, status, on_loan, acquired, category, serial)
 
 
 def _text(value, label: str) -> str:
@@ -193,7 +212,7 @@ def _status(value) -> tuple[str, bool]:
     if not text:
         raise _RowError(REQUIRED.format(field="Status"))
     try:
-        return STATUSES[text.casefold()]
+        return STATUSES[" ".join(text.replace("_", " ").split()).casefold()]
     except KeyError:
         raise _RowError(UNKNOWN_STATUS.format(value=text)) from None
 
@@ -237,14 +256,14 @@ class ImportPlan:
     type_names: dict[tuple[str, str], str]
 
 
-def _group_key(category_key: str, type_key: str, name: str, acquired: date | None):
-    return (category_key, type_key, normalize_text(name).casefold(), acquired)
+def _group_key(category_key: str, type_key: str, name: str, acquired: date | None, serial: str):
+    return (category_key, type_key, normalize_text(name).casefold(), acquired, normalize_text(serial).casefold())
 
 
 def plan_import(parsed: ParsedWorkbook) -> ImportPlan:
     """Match rows to existing categories and types, and decide which rows are new.
 
-    Rows group by (category, type, name, acquired date). Assets already in a
+    Rows group by (category, type, name, acquired date, serial number). Assets already in a
     group, of any status and archived ones included, are counted; only the last
     rows beyond that count are added. Nothing is written.
     """
@@ -257,14 +276,14 @@ def plan_import(parsed: ParsedWorkbook) -> ImportPlan:
     accepted: list[tuple[SheetRow, tuple]] = []
 
     for sheet_row in parsed.rows:
-        category_key = name_key(sheet_row.sheet)
+        category_key = name_key(sheet_row.category)
         if category_key not in category_for and category_key not in archived:
-            category = Category.find_conflict(sheet_row.sheet)
+            category = Category.find_conflict(sheet_row.category)
             if category is not None and category.is_deleted:
                 archived[category_key] = CATEGORY_ARCHIVED.format(name=category.name)
             else:
                 category_for[category_key] = category
-                category_names[category_key] = category.name if category else sheet_row.sheet
+                category_names[category_key] = category.name if category else sheet_row.category
         if category_key in archived:
             rejected.append(Rejection(sheet_row.sheet, sheet_row.row, archived[category_key]))
             continue
@@ -284,16 +303,18 @@ def plan_import(parsed: ParsedWorkbook) -> ImportPlan:
             rejected.append(Rejection(sheet_row.sheet, sheet_row.row, archived[type_key]))
             continue
 
-        accepted.append((sheet_row, _group_key(*type_key, sheet_row.name, sheet_row.acquired)))
+        accepted.append(
+            (sheet_row, _group_key(*type_key, sheet_row.name, sheet_row.acquired, sheet_row.serial))
+        )
 
     existing: Counter = Counter()
     for type_key, equipment_type in type_for.items():
         if equipment_type is None:
             continue
-        for name, acquired in Asset.objects.filter(type=equipment_type).values_list(
-            "name", "acquisition_date"
+        for name, acquired, serial in Asset.objects.filter(type=equipment_type).values_list(
+            "name", "acquisition_date", "serial_number"
         ):
-            existing[_group_key(*type_key, name, acquired)] += 1
+            existing[_group_key(*type_key, name, acquired, serial)] += 1
 
     group_rows: dict[tuple, list[SheetRow]] = defaultdict(list)
     for sheet_row, group in accepted:
@@ -366,9 +387,10 @@ def _write(plan: ImportPlan, repair_technician_id: int | None) -> dict[SheetRow,
     ):
         in_repair = sheet_row.status == Asset.Status.UNDER_MAINTENANCE
         asset = Asset.objects.create(
-            type=types[(name_key(sheet_row.sheet), name_key(sheet_row.type_name))],
+            type=types[(name_key(sheet_row.category), name_key(sheet_row.type_name))],
             asset_identifier=identifier,
             name=sheet_row.name,
+            serial_number=sheet_row.serial,
             acquisition_date=sheet_row.acquired,
             # start_maintenance moves an Available asset into maintenance.
             status=Asset.Status.AVAILABLE if in_repair else sheet_row.status,
@@ -403,20 +425,25 @@ def _summary(parsed: ParsedWorkbook, plan: ImportPlan, identifiers: dict[SheetRo
 
     sheets = {name: {"name": name, "added": 0, "skipped": 0, "rejected": 0} for name in parsed.sheets}
     groups: dict[tuple, dict] = {}
+    first_seen: dict[tuple, tuple] = {}
     for outcome, rows in (("added", plan.to_add), ("skipped", plan.skipped)):
         for sheet_row in rows:
             sheets[sheet_row.sheet][outcome] += 1
-            type_key = (name_key(sheet_row.sheet), name_key(sheet_row.type_name))
-            group = groups.setdefault(
-                (sheet_row.sheet, type_key),
-                {"sheet": sheet_row.sheet, "type": plan.type_names[type_key], "added": 0, "skipped": 0},
-            )
+            type_key = (name_key(sheet_row.category), name_key(sheet_row.type_name))
+            group = groups.setdefault(type_key, {
+                "category": plan.category_names[type_key[0]],
+                "type": plan.type_names[type_key],
+                "added": 0,
+                "skipped": 0,
+            })
             group[outcome] += 1
+            position = (sheet_order[sheet_row.sheet], sheet_row.row)
+            first_seen[type_key] = min(first_seen.get(type_key, position), position)
     for rejection in rejected:
         sheets[rejection.sheet]["rejected"] += 1
-    ordered_groups = sorted(
-        (g for g in groups.values() if g["added"] > 0), key=lambda g: sheet_order[g["sheet"]]
-    )
+    ordered_groups = [
+        groups[key] for key in sorted(groups, key=first_seen.__getitem__) if groups[key]["added"] > 0
+    ]
 
     flagged = [
         {
