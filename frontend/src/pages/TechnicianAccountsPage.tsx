@@ -129,9 +129,34 @@ export default function TechnicianAccountsPage() {
     <section className="mx-auto w-full max-w-[1200px] px-[34px] pt-[34px] pb-[50px] max-[760px]:px-4 max-[760px]:pt-6">
       <PageIntro title="Technician Accounts" description="Create and deactivate accounts for authorized ECE Shop technicians." actions={<button type="button" onClick={() => { setShowCreate(true); setNotice('') }} className={buttonClassNames.primary}>+ Add Technician</button>} />
       <Panel>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-          <label className="min-w-[220px] flex-1 text-xs font-medium text-muted">Search technicians<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, username, or email…" className={`${inputClass} mt-1.5 max-w-[440px]`} /></label>
-          <label className="text-xs font-medium text-muted">Status<select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={`${inputClass} mt-1.5 min-w-[150px]`}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
+        <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center">
+          <label htmlFor="technician-search" className="sr-only">Search technicians</label>
+          <div className="flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-white px-3 text-subtle focus-within:border-primary sm:flex-1">
+            <svg className="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.8]" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-4-4" />
+            </svg>
+            <input
+              id="technician-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, username, or email…"
+              className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-body outline-none placeholder:text-muted"
+            />
+          </div>
+          <label className="flex w-full items-center gap-2 text-sm font-medium text-muted sm:w-auto">
+            <span>Status</span>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as typeof status)}
+              className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-white px-3 text-sm text-body focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary-soft sm:w-[150px] sm:flex-none"
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </label>
         </div>
         {notice && <p role="status" className="mx-5 mt-4 rounded-lg bg-success-soft p-3 text-sm text-success">{notice}</p>}
         {actionError && <p role="alert" className="mx-5 mt-4 rounded-lg bg-danger-soft p-3 text-sm text-danger">{actionError}</p>}
