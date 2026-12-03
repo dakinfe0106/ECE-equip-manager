@@ -74,3 +74,16 @@ class StaffRolePermissions(BasePermission):
             and user.is_active
             and getattr(user, "role", None) in self.allowed_roles
         )
+from rest_framework.permissions import BasePermission
+
+
+class IsTechnician(BasePermission):
+    """Account self-service endpoints are available only to active technicians."""
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.is_active
+            and request.user.role == 'TECHNICIAN'
+        )

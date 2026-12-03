@@ -173,11 +173,21 @@ DB_HOST=localhost
 DB_PORT=5432
 
 CORS_ALLOWED_ORIGINS=http://localhost:5173
+
+FRONTEND_BASE_URL=http://localhost:5173
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=<your SMTP host>
+EMAIL_PORT=587
+EMAIL_HOST_USER=<your SMTP username>
+EMAIL_HOST_PASSWORD=<your SMTP password>
+EMAIL_USE_TLS=True
+DEFAULT_FROM_EMAIL=<your verified sender>
 ```
 
 `.env` is ignored by Git.
 
 `.env.example` is committed and should contain required variable names, but not real secrets.
+Forgot-password email delivery needs your own SMTP provider values in the ignored `.env`; never commit them. The application does not print reset links to the console. Reset links expire after one hour. Schedule `python manage.py prune_expired_login_windows` daily to clean up failed-login tracking rows.
 
 ## 4. Generate a Django secret key
 
@@ -472,8 +482,12 @@ All endpoints live under `/api/` and end with a trailing slash.
 | GET | `/api/loans/` | Technician or Administrator. Read-only loan history with status, expected-return-date, asset-status, and search filters; see the [loans contract](Backend.md#issue-110-read-only-loans-contract). |
 | GET | `/api/auth/csrf/` | Public. Sets the CSRF cookie and returns `{csrfToken}`. |
 | POST | `/api/auth/login/` | Public, CSRF-protected. Accepts `{username, password}`; returns the current user or `400` for invalid credentials. |
-| GET | `/api/auth/me/` | Returns `id`, `username`, `first_name`, `last_name`, `role`, and `role_label`; returns `403` when signed out. |
+| GET | `/api/auth/me/` | Returns `id`, `username`, `first_name`, `last_name`, `email`, `role`, and `role_label`; returns `403` when signed out. |
 | POST | `/api/auth/logout/` | Public, CSRF-protected. Ends the session; returns `204` even when already signed out. |
+| GET, PATCH | `/api/auth/profile/` | Active Technician only. Reads or updates the signed-in user's first name, last name, and email; username and role are read-only. |
+| POST | `/api/auth/password/change/` | Active Technician only, CSRF-protected; requires current and new password plus confirmation. |
+| POST | `/api/auth/password/reset/` | Public, CSRF-protected. Returns the same `202` message for every valid email address; emails a one-time link to a matching active Technician. |
+| POST | `/api/auth/password/reset/confirm/` | Public, CSRF-protected. Sets a password from a valid one-hour reset link; invalid links get a generic error. |
 | GET | `/api/categories/` | Authenticated. Lists active equipment categories for the asset form. |
 | POST | `/api/categories/` | Technician or Administrator. Creates a category from `{name}`. The name is trimmed and must not match an existing category's name key ([database.md](database.md#1-conventions)), including archived categories; a match returns `400` naming the existing category. |
 | GET | `/api/categories/summary/` | Authenticated. Lists categories for the retained category-management components (no demo page route), ordered by `category_id`, with `is_deleted` and `equipment_type_count`. Supports `search` (name contains) and `deleted` (`false` by default, `true`, or `all`). |
