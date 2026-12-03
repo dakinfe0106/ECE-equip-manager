@@ -34,7 +34,7 @@ The sidebar has a **Workspace** group and, for Technicians, a **Technician manag
 | Borrowers | `/borrowers` | Technician, Administrator | Active borrower list with search, backend-applied eligibility/standing/open-loan filters, manual registration, editable Borrower Name, and reviewed damage incident history/management. The compact table shows UNB ID, borrower name, eligibility status, standing, and count of open loans; long names truncate visually while remaining available in full. Effective names use a saved display name, then existing first/last names, then imported username. Eligibility is provisional: Eligible means current annual authorization, no overdue open loans, and fewer than three unresolved reviewed damage incidents; Ineligible means a known restriction; Unavailable means a required input is unknown. The UI states: “Eligibility is provisional. Certifications are not yet verified.” View Borrowing Records opens Lending with an exact borrower-specific UNB ID filter, independent from general search. Certifications can be assigned in Borrower Details and the Add Borrower form; checkout verification remains pending. |
 | Maintenance | `/maintenance` | Technician, Administrator | `maintenance-records/`; create, view, and completion workflows are integrated. |
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
-| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Inventory and lending exports are available via `assets/export/` and `loans/export/`. Equipment spreadsheet import remains pending. |
+| Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Equipment spreadsheet import (`.xlsx`) via `assets/import/validate/` and `assets/import/`. Inventory and lending exports are available via `assets/export/` and `loans/export/`. |
 | Settings | `/settings` | Technician | Technician self-profile, password change, and account/security help through `auth/` |
 | Technician Accounts | `/users` | Technician | `users/` (list, create, deactivate) |
 | Forgot password | `/forgot-password` | Everyone | `auth/password/reset/` |
@@ -209,8 +209,8 @@ empty, and retryable error states replace mock data.
 ### Import & Export page
 
 The page has Import Records and Export Records tabs; `?tab=export` opens Export Records.
-Import Records supports annual borrower authorization-list uploads and retains the
-equipment spreadsheet-import placeholder. Annual list uploads accept comma-separated
+Import Records shows the annual borrower authorization-list upload and the equipment
+spreadsheet import side by side. Annual list uploads accept comma-separated
 `.txt` or `.csv` files with the exact `ID,Username,Year` header and a four-digit Year
 from 1000 through 9999; invalid uploads report file/row errors and do not replace the
 current authorization list or display success results. The upload uses the **Import
@@ -222,6 +222,13 @@ lists, with effective display names, UNB IDs, enrollment classification, and emp
 states. When deauthorized borrowers have open loans, a compact warning shows those
 borrowers, open-loan counts (including overdue loans, excluding returned loans), and
 exact borrower-filtered Lending links; the warning is hidden when there are none.
+The equipment spreadsheet import follows Upload, Validate, Import. **Validate** shows a
+preview (To add, Already in inventory, Rejected, added per type, new categories and
+types, ON LOAN rows, rejected rows) and saves nothing. When the preview has IN REPAIR
+rows, an **Assign repairs to** select is required (defaults to the signed-in
+Technician); with no active Technicians, a message replaces it. **Confirm Import** is
+enabled only after a preview that adds rows, and a line beside the buttons says what is
+still needed. Choosing another file requires validating again. **Cancel** clears the file and summary.
 Export Records shows
 an Inventory card and a Lending Records card, each with its own Export to Excel button
 instead of the prototype's checkboxes and single button. Each button shows progress,

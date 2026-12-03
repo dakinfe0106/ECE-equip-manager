@@ -16,8 +16,8 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 
 ## 1. Current state
 
-- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type.
-- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/` returns active open-loan counts plus backend-calculated standing and provisional eligibility; a currently authorized borrower with no overdue open loans and fewer than three unresolved reviewed damage incidents is `eligible`, while missing authorization, overdue loans, or a damage restriction is `ineligible`. `unavailable` is reserved for unknown required borrower inputs when no known restriction already makes the borrower ineligible. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. The API exposes an effective `display_name`, imported username when available, `is_manual_enrollment`, the separate legacy negligent-damage boolean, eligibility, standing, open-loan count, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates `display_name`; legacy `first_name`/`last_name` payloads remain supported. `POST` and `PATCH` also accept `certification_ids`; on `PATCH` the list replaces the borrower's certifications, an empty list removes them all, and omitting it leaves them unchanged. Duplicate or unknown IDs return 400. The detail response lists the borrower's `certifications` as `{certification_id, name}`. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Resolution records the authenticated staff member server-side; the API keeps `resolved_by` as the username and adds read-only `resolved_by_display_name`, using the full name when available and username otherwise. `POST /api/borrowers/annual-import/` validates and atomically reconciles the current annual authorization list; see [database.md](database.md#import-reporting-retention). The annual-list upload is available from the Import Records tab on `/import-export`, alongside the pending equipment spreadsheet-import placeholder. Inventory and lending exports remain available on the Export Records tab. Checkout enforces current-list authorization plus existing overdue-loan and damage-based restrictions. Certification expiry rules remain pending client input; provisional `eligible` status does not verify required equipment certifications. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
+- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
+- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/` returns active open-loan counts plus backend-calculated standing and provisional eligibility; a currently authorized borrower with no overdue open loans and fewer than three unresolved reviewed damage incidents is `eligible`, while missing authorization, overdue loans, or a damage restriction is `ineligible`. `unavailable` is reserved for unknown required borrower inputs when no known restriction already makes the borrower ineligible. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. The API exposes an effective `display_name`, imported username when available, `is_manual_enrollment`, the separate legacy negligent-damage boolean, eligibility, standing, open-loan count, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates `display_name`; legacy `first_name`/`last_name` payloads remain supported. `POST` and `PATCH` also accept `certification_ids`; on `PATCH` the list replaces the borrower's certifications, an empty list removes them all, and omitting it leaves them unchanged. Duplicate or unknown IDs return 400. The detail response lists the borrower's `certifications` as `{certification_id, name}`. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Resolution records the authenticated staff member server-side; the API keeps `resolved_by` as the username and adds read-only `resolved_by_display_name`, using the full name when available and username otherwise. `POST /api/borrowers/annual-import/` validates and atomically reconciles the current annual authorization list; see [database.md](database.md#import-reporting-retention). The annual-list upload is available from the Import Records tab on `/import-export`, alongside the equipment spreadsheet import. Inventory and lending exports remain available on the Export Records tab. Checkout enforces current-list authorization plus existing overdue-loan and damage-based restrictions. Certification expiry rules remain pending client input; provisional `eligible` status does not verify required equipment certifications. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail/update/completion endpoints and an active-technician lookup; creating and completing records update asset status transactionally.
 - `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
 - `users.User(AbstractUser)` is the custom `AUTH_USER_MODEL`; its required `role` stores `TECHNICIAN`, `FACULTY`, or `ADMINISTRATOR`. Django admin creation/edit forms expose the role, and `createsuperuser` prompts for it through `REQUIRED_FIELDS`. Existing accounts receive `ADMINISTRATOR` in migration `users.0002`; new accounts have no default role. Role assignment does not grant staff/superuser flags or Django permissions.
@@ -345,8 +345,9 @@ _Proposed_ resource paths, derived from `database.md` tables:
 - Use a separate small serializer for an action's input, for example `LoanReturnSerializer` with `return_condition` and `actual_return_date`.
 - DRF `CharField` trims whitespace and rejects blank values by default. Keep both defaults for required strings (see [Models](#models)).
 - Check uniqueness in the serializer against **all** rows, including soft-deleted ones, using the scope `database.md` defines for each field:
-  - `Category.name` and `Certification.name`: `name__iexact` across the whole table.
-  - `EquipmentType.name`: `name__iexact` within the same category only. The same type name may exist in another category.
+  - `Category.name`: `Category.find_conflict(name)`, which matches by normalized name key across the whole table.
+  - `EquipmentType.name`: `EquipmentType.find_conflict(category_id, name)`, which matches by normalized name key within the same category only. The same type name may exist in another category.
+  - `Certification.name`: `name__iexact` across the whole table.
   - `Asset.asset_identifier`: generated by `Asset.save()` through `reserve_asset_identifiers()`, which skips IDs that already exist ignoring case. Clients cannot send it. Use `reserve_asset_identifiers(count)` to get IDs for many assets at once, for example in an import.
 - Keep the database constraint as the final guard. Two concurrent requests can both pass the serializer check, so any view that saves directly (including generic CRUD views) must wrap the save in `transaction.atomic()`, catch `IntegrityError` from that unique constraint, and raise a DRF `ValidationError` so the race returns `400`, not `500`.
 
@@ -618,3 +619,37 @@ or `@` as literal text, and both return `Cache-Control: no-store`. Neither accep
   Actual Return Date, Return Condition, and Loan Status. Loan Status is `Completed` when
   an actual return date exists, `Overdue` when the expected return date is before the
   business date, and `Active` otherwise.
+
+## Record imports
+
+`POST /api/assets/import/validate/` previews an equipment spreadsheet import and saves
+nothing (`200`). `POST /api/assets/import/` runs it (`201`). Both use
+`users.permissions.StaffRolePermissions` and take a multipart `file` (`.xlsx`) and an
+optional `repair_technician_id`. Errors are `400 {"file": [...]}` or
+`400 {"repair_technician_id": [...]}`. Both return the same summary: totals, created
+categories and types, per-sheet and per-category-and-type counts, On loan rows, and
+rejected rows.
+
+- `inventory/imports.py` holds the parser (`parse_workbook`), the planner (`plan_import`)
+  and the service (`run_import`).
+- Headers ignore case and spacing. Required: `Type` (or `Equipment Type`), `Name`,
+  `Status`. Optional: `Category`, `Serial Number`, `Acquisition Date` (or
+  `Aquired`/`Acquired`). Other columns, including `Asset ID` and Borrower, Check-out and
+  Return, are never read. The client's equipment list and the inventory export both import.
+- A row's category is its `Category` cell, which is then required; without that column,
+  the sheet name is the category.
+- Statuses: Available; On loan; In Repair or Under maintenance; Retired (case, spaces and
+  underscores ignored).
+- Categories and types are matched with `Category.find_conflict` and
+  `EquipmentType.find_conflict`. An archived match rejects its rows.
+- Rows are grouped by category, type, name and serial number (both ignoring case) and
+  acquisition date. Existing
+  assets in the group, of any status and archived ones included, are counted; only the
+  last rows beyond that count are added.
+- Row-level rejections do not prevent valid rows from being imported. The write phase
+  is atomic and holds the advisory lock `IMPORT_LOCK_KEY` (80001), so a write failure
+  rolls back the import and concurrent imports run one at a time.
+- In Repair and Under maintenance rows are created through `maintenance.services.start_maintenance` (Repair,
+  Medium, today) for `repair_technician_id`, which must be an active Technician and is
+  required when the import adds such rows.
+- Limits: 5 MB, 5,000 data rows; summary lists show at most 500 entries (totals are exact).

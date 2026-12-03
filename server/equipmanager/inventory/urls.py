@@ -42,6 +42,12 @@ urlpatterns = [
     ),
     path("assets/", views.AssetListCreateAPIView.as_view(), name="asset-list"),
     path("assets/export/", InventoryExport.as_view(), name="asset-export"),
+    path("assets/import/", views.AssetImport.as_view(), name="asset-import"),
+    path(
+        "assets/import/validate/",
+        views.AssetImportValidate.as_view(),
+        name="asset-import-validate",
+    ),
     path(
         "assets/<int:pk>/",
         views.AssetDetail.as_view(),
