@@ -90,3 +90,75 @@ def send_technician_password_reset(email):
             recipient_list=[user.email],
             fail_silently=False,
         )
+class TechnicianAccountRuleError(Exception):
+    def __init__(self, field, message, *, status=400):
+        self.errors = {field: [message]}
+        self.status = status
+        super().__init__(message)
+
+
+@transaction.atomic
+def create_technician_account(*, username, first_name, last_name='', email, password):
+    """Create a regular EMS technician account with a Django-hashed password."""
+    # Serialize technician creation with account deactivation while at least one
+    # active technician exists, closing the case-insensitive duplicate-check race.
+    User.objects.select_for_update().filter(
+        role=User.Role.TECHNICIAN, is_active=True,
+    ).order_by('pk').first()
+    if User.objects.filter(username__iexact=username).exists():
+        raise TechnicianAccountRuleError('username', 'A user with this username already exists.')
+    return User.objects.create_user(
+        username=username,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        email=email,
+        role=User.Role.TECHNICIAN,
+        is_active=True,
+        is_staff=False,
+        is_superuser=False,
+    )
+
+
+
+@transaction.atomic
+def deactivate_technician_account(*, user_id, actor_id):
+    """Deactivate a technician without deleting their account or history."""
+    active_technicians = User.objects.select_for_update().filter(
+        role=User.Role.TECHNICIAN,
+        is_active=True,
+    ).order_by('pk')
+
+    locked_ids = list(active_technicians.values_list('pk', flat=True))
+
+    target = User.objects.filter(
+        pk=user_id,
+        role=User.Role.TECHNICIAN,
+    ).first()
+
+    if target is None:
+        raise TechnicianAccountRuleError(
+            'detail',
+            'Technician account not found.',
+            status=404,
+        )
+
+    if not target.is_active:
+        return target
+
+    # Protect the final active Technician before checking self-deactivation.
+    if len(locked_ids) <= 1:
+        raise TechnicianAccountRuleError(
+            'detail',
+            'The last active technician account cannot be deactivated.',
+        )
+
+    if target.pk == actor_id:
+        raise TechnicianAccountRuleError(
+            'detail',
+            'You cannot deactivate your own Technician account.',
+        )
+
+    target.is_active = False
+    target.save(update_fields=('is_active',))
+    return target

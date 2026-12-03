@@ -187,7 +187,7 @@ DEFAULT_FROM_EMAIL=<your verified sender>
 `.env` is ignored by Git.
 
 `.env.example` is committed and should contain required variable names, but not real secrets.
-Forgot-password email delivery needs your own SMTP provider values in the ignored `.env`; never commit them. The application does not print reset links to the console. Reset links expire after one hour. Schedule `python manage.py prune_expired_login_windows` daily to clean up failed-login tracking rows.
+Forgot-password email delivery needs your own SMTP provider values in the ignored `.env`; never commit them. The application does not print reset links to the console. Reset links expire after one hour. During deployment, run `python manage.py create_initial_technician` interactively once to provision the first active Technician account; do not pass credentials as command-line arguments. Schedule `python manage.py prune_expired_login_windows` daily to clean up failed-login tracking rows.
 
 ## 4. Generate a Django secret key
 
@@ -378,7 +378,7 @@ The configured frontend stack includes:
 - ESLint
 - Vitest
 
-Vitest is configured as the frontend test runner. Tailwind CSS is configured in `vite.config.ts` and imported in `src/index.css`; existing global CSS is in its base layer. React Router uses `BrowserRouter` with routes defined in `src/AppRoutes.tsx`. `/login` is public; `/` and `/assets` show the dashboard and inventory, `/borrowers` provides borrower management, `/loans` provides loan history and checkout, `/maintenance` provides maintenance workflows, `/analytics` shows authenticated analytics reports, and `/import-export` provides inventory and lending exports plus annual borrower-list import for Technicians and Administrators. Equipment spreadsheet import remains pending. Users & Access remains in progress. Faculty can view analytics but do not have management actions. Asset creation is available behind the login check. Unknown paths show a fallback. Interactive authentication tests use jsdom and Testing Library; API tests use MSW.
+Vitest is configured as the frontend test runner. Tailwind CSS is configured in `vite.config.ts` and imported in `src/index.css`; existing global CSS is in its base layer. React Router uses `BrowserRouter` with routes defined in `src/AppRoutes.tsx`. `/login` is public; `/` and `/assets` show the dashboard and inventory, `/borrowers` provides borrower management, `/loans` provides loan history, checkout, returns, and extensions, `/maintenance` provides maintenance workflows, `/analytics` shows authenticated analytics reports, and `/import-export` provides inventory and lending exports plus annual borrower-list import for Technicians and Administrators. Equipment spreadsheet import remains pending. `/users` provides Technician account management, and `/settings` provides Technician self-service settings. Faculty can view analytics but do not have management actions. Asset creation is available behind the login check. Unknown paths show a fallback. Interactive authentication tests use jsdom and Testing Library; API tests use MSW.
 
 After pulling tooling changes, run `npm ci` from `frontend/`. No separate Tailwind or Router setup is needed per developer. Use Tailwind classes for component styling and React Router links for internal navigation. When deploying the frontend, configure the host to serve `index.html` for client-side routes while keeping `/api/` requests routed to Django.
 
@@ -515,13 +515,8 @@ All endpoints live under `/api/` and end with a trailing slash.
 | POST | `/api/borrowers/<borrower_id>/damage-flags/<damage_flag_id>/` | Technician or Administrator. Resolves an unresolved incident with a required `resolution_reason`; retains the incident in history. |
 | GET | `/api/loans/` | Technician or Administrator. Read-only loan history ordered by loan ID; supports `borrower_unb_id` for exact borrower-specific history (including active, overdue, and returned loans), status, expected-return date bounds, current asset status, and general search across borrower/asset details. The borrower filter combines with other filters and can be cleared in the Lending UI without changing them. |
 | GET | `/api/loans/export/` | Technician or Administrator. Downloads all loans with borrower details and Active/Overdue/Completed status as an Excel workbook; see [Record exports](Backend.md#record-exports). |
-<<<<<<< HEAD
-| POST | `/api/loans/` | Technician or Administrator. Checks out an available asset to an eligible borrower; accepts `{asset_id, borrower_id, expected_return_date}` and sets `Asset.status` to `On_Loan` transactionally. |
-| POST | `/api/assets/` | Technician or Administrator. Creates an asset from `{name, equipment_type_id}` (optional `serial_number` and `acquisition_date`) with an active equipment type. The Asset ID is generated (`EMS-000123`); sending `asset_identifier` returns `400`. Status starts as `Available`. |
-=======
 | POST | `/api/loans/` | Technician or Administrator. Checks out an available asset to a borrower authorized by the current annual list and meeting existing overdue/damage restrictions; accepts `{asset_id, borrower_id, expected_return_date}` and sets `Asset.status` to `On_Loan` transactionally. Certification verification remains pending client input. |
-| POST | `/api/assets/` | Authenticated. Creates an asset with an active `equipment_type_id`; status starts as `Available`. |
->>>>>>> 6cd8b40b8dd338e0eefe8e5a316c1f555dce2564
+| POST | `/api/assets/` | Technician or Administrator. Creates an asset from `{name, equipment_type_id}` (optional `serial_number` and `acquisition_date`) with an active equipment type. The Asset ID is generated (`EMS-000123`); sending `asset_identifier` returns `400`. Status starts as `Available`. |
 | GET | `/api/assets/export/` | Technician or Administrator. Downloads active inventory, including Retired assets, as an Excel workbook; see [Record exports](Backend.md#record-exports). |
 | GET | `/api/assets/<asset_id>/` | Authenticated. Returns one asset. |
 | PATCH | `/api/assets/<asset_id>/` | Authenticated asset edit; accepts `name`, `serial_number`, and `acquisition_date` only. |
@@ -531,6 +526,9 @@ All endpoints live under `/api/` and end with a trailing slash.
 | PATCH | `/api/maintenance-records/<id>/` | Technician or Administrator. Updates an active record's maintenance type, priority, or assigned active technician. |
 | POST | `/api/maintenance-records/<id>/complete/` | Technician or Administrator. Completes an active record with an optional end date and Available or Retired asset outcome. |
 | GET | `/api/maintenance-records/technicians/` | Technician or Administrator. Lists active Technician accounts for assignment. |
+| GET | `/api/technicians/` | Active Technician only. Lists Technician accounts, including inactive accounts. |
+| POST | `/api/technicians/` | Active Technician only. Creates a Technician account with validated EMS credentials. |
+| POST | `/api/technicians/<user_id>/deactivate/` | Active Technician only. Deactivates an account while preserving history; prevents deactivation of the last active Technician. |
 
 The general asset edit endpoint keeps `asset_identifier`, `equipment_type`, and `status` read-only. Status transitions must use their corresponding loan, maintenance, retirement, or reactivation workflow so related records and state changes remain consistent.
 
