@@ -1,8 +1,16 @@
-import pytest
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
+from django.core.management import call_command
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+import pytest
 from rest_framework.test import APIClient
 
-from .models import User
+from .models import LoginFailureWindow, User
 
 
 @pytest.mark.django_db
@@ -163,16 +171,12 @@ def test_auth_response_includes_assigned_role(account, role):
 @pytest.mark.django_db
 @pytest.mark.parametrize('role', ['', 'ADMIN', 'technician', None])
 def test_database_rejects_missing_or_invalid_role(role):
-    from django.db import IntegrityError, transaction
-
     with pytest.raises(IntegrityError), transaction.atomic():
         User.objects.create_user(username='invalid-role', role=role)
 
 
 @pytest.mark.django_db
 def test_creating_user_requires_explicit_role():
-    from django.db import IntegrityError, transaction
-
     with pytest.raises(IntegrityError), transaction.atomic():
         User.objects.create_user(username='missing-role')
 
@@ -254,8 +258,6 @@ def test_password_change_checks_current_password_and_keeps_session(account):
 
 @pytest.mark.django_db
 def test_login_locks_after_five_failures_then_clears_after_success(account):
-    from .models import LoginFailureWindow
-
     client = APIClient()
     for _ in range(5):
         response = client.post('/api/auth/login/', {
@@ -271,8 +273,6 @@ def test_login_locks_after_five_failures_then_clears_after_success(account):
 
 @pytest.mark.django_db
 def test_successful_login_clears_failure_window(account):
-    from .models import LoginFailureWindow
-
     client = APIClient()
     client.post('/api/auth/login/', {'username': 'shoptech', 'password': 'wrong'}, format='json')
     assert LoginFailureWindow.objects.exists()
@@ -280,6 +280,93 @@ def test_successful_login_clears_failure_window(account):
         'username': 'shoptech', 'password': ' synthetic password ',
     }, format='json').status_code == 200
     assert not LoginFailureWindow.objects.exists()
+
+
+@pytest.mark.django_db
+def test_login_cooldown_expires_after_15_minutes(account):
+    client = APIClient(enforce_csrf_checks=True)
+    headers = csrf_headers(client)
+    start = timezone.now()
+
+    with patch('users.services.timezone.now', return_value=start):
+        for _ in range(5):
+            response = client.post(
+                '/api/auth/login/',
+                {'username': 'shoptech', 'password': 'wrong-password'},
+                format='json',
+                **headers,
+            )
+            assert response.status_code == 400
+
+        with patch('users.services.timezone.now', return_value=start + timedelta(minutes=14)):
+            locked = sign_in(client)
+            assert locked.status_code == 400
+            assert locked.data == {'non_field_errors': ['Incorrect username or password.']}
+
+    with patch('users.services.timezone.now', return_value=start + timedelta(minutes=15, seconds=1)):
+        unlocked = sign_in(client)
+        assert unlocked.status_code == 200
+        assert not LoginFailureWindow.objects.exists()
+
+
+@pytest.mark.django_db
+def test_prune_expired_login_windows_removes_only_expired_records(account):
+    client = APIClient(enforce_csrf_checks=True)
+    headers = csrf_headers(client)
+    start = timezone.now()
+
+    with patch('users.services.timezone.now', return_value=start):
+        for _ in range(5):
+            client.post(
+                '/api/auth/login/',
+                {'username': 'shoptech', 'password': 'wrong-password'},
+                format='json',
+                **headers,
+            )
+        expired_window = LoginFailureWindow.objects.get()
+
+    recent_time = start + timedelta(minutes=15)
+    with patch('users.services.timezone.now', return_value=recent_time):
+        client.post(
+            '/api/auth/login/',
+            {'username': 'othertech', 'password': 'wrong-password'},
+            format='json',
+            **headers,
+        )
+        recent_window = LoginFailureWindow.objects.exclude(pk=expired_window.pk).get()
+
+    with patch('users.services.timezone.now', return_value=start + timedelta(minutes=10)):
+        call_command('prune_expired_login_windows')
+        assert LoginFailureWindow.objects.filter(pk=expired_window.pk).exists()
+        assert LoginFailureWindow.objects.filter(pk=recent_window.pk).exists()
+
+    with patch('users.services.timezone.now', return_value=start + timedelta(minutes=16)):
+        call_command('prune_expired_login_windows')
+        assert not LoginFailureWindow.objects.filter(pk=expired_window.pk).exists()
+        assert LoginFailureWindow.objects.filter(pk=recent_window.pk).exists()
+
+
+@pytest.mark.django_db
+def test_session_refreshes_on_activity_and_expires_after_30_minutes(account):
+    assert settings.SESSION_COOKIE_AGE == 30 * 60
+    assert settings.SESSION_SAVE_EVERY_REQUEST is True
+
+    client = APIClient(enforce_csrf_checks=True)
+    login_response = sign_in(client)
+    assert login_response.status_code == 200
+
+    session_key = client.cookies[settings.SESSION_COOKIE_NAME].value
+    near_expiry = timezone.now() + timedelta(minutes=10)
+    Session.objects.filter(session_key=session_key).update(expire_date=near_expiry)
+
+    assert client.get('/api/auth/me/').status_code == 200
+    session = Session.objects.get(session_key=session_key)
+    assert session.expire_date > near_expiry
+
+    Session.objects.filter(session_key=session_key).update(
+        expire_date=timezone.now() - timedelta(seconds=1),
+    )
+    assert client.get('/api/auth/me/').status_code == 403
 
 
 @pytest.mark.django_db
