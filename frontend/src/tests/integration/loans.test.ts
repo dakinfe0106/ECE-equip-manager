@@ -15,6 +15,7 @@ const server = setupServer(
     expect(url.searchParams.get('expected_return_from')).toBe('2026-10-01')
     expect(url.searchParams.get('expected_return_to')).toBe('2026-11-30')
     expect(url.searchParams.get('asset_status')).toBe('on_loan')
+    expect(url.searchParams.get('borrower_unb_id')).toBe('UNB-0103')
 
     return HttpResponse.json([
       {
@@ -49,6 +50,7 @@ describe('loans API', () => {
         assetStatus: 'on_loan',
       },
       'ECE-021',
+      'UNB-0103',
     )
 
     expect(response).toHaveLength(1)
@@ -56,6 +58,28 @@ describe('loans API', () => {
     expect(response[0].asset_id).toBe(21)
     expect(response[0].asset_identifier).toBe('ECE-021')
     expect(response[0].borrower_unb_id).toBe('UNB-0103')
+  })
+
+  it('fetches loans for an exact borrower alongside existing filters', async () => {
+    server.use(
+      http.get(`${apiBase}/loans/`, ({ request }) => {
+        const url = new URL(request.url)
+        expect(url.searchParams.get('borrower_unb_id')).toBe('UNB-0103')
+        expect(url.searchParams.get('status')).toBe('returned')
+        return HttpResponse.json([])
+      }),
+    )
+
+    await fetchLoans(
+      {
+        loanState: 'returned',
+        expectedReturnDateFrom: '',
+        expectedReturnDateTo: '',
+        assetStatus: 'all',
+      },
+      '',
+      'UNB-0103',
+    )
   })
 
   it('throws LoanLookupError when the request fails', async () => {

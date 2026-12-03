@@ -3,6 +3,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import CheckConstraint, Q, UniqueConstraint
 from django.db.models.functions import Trim
+from django.utils import timezone
 
 from equipmanager.text import normalize_text
 from inventory.models import Asset, Certification
@@ -10,7 +11,8 @@ from inventory.models import Asset, Certification
 
 class Borrower(models.Model):
     borrower_id = models.AutoField(primary_key=True)
-    first_name = models.CharField(max_length=255)
+    display_name = models.CharField(max_length=255, blank=True, default="")
+    first_name = models.CharField(max_length=255, blank=True, default="")
     last_name = models.CharField(max_length=255, blank=True, default="")
     unb_id = models.CharField(max_length=100)
     negligent_damage_flag = models.BooleanField(default=False)
@@ -29,23 +31,29 @@ class Borrower(models.Model):
                 name="lending_borrower_unb_id_unique",
             ),
             CheckConstraint(
-                condition=Q(first_name=Trim("first_name")) & ~Q(first_name=""),
+                condition=Q(first_name=Trim("first_name"))
+                & (Q(is_manual_enrollment=False) | ~Q(first_name="")),
                 name="lending_borrower_first_name_trimmed_nonempty",
             ),
             CheckConstraint(
                 condition=Q(unb_id=Trim("unb_id")) & ~Q(unb_id=""),
                 name="lending_borrower_unb_id_trimmed_nonempty",
             ),
+            CheckConstraint(
+                condition=Q(display_name=Trim("display_name")),
+                name="lending_borrower_display_name_trimmed",
+            ),
         )
 
     def save(self, *args, **kwargs):
+        self.display_name = normalize_text(self.display_name)
         self.first_name = normalize_text(self.first_name)
         self.last_name = normalize_text(self.last_name)
         self.unb_id = normalize_text(self.unb_id)
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.first_name} {self.last_name}".strip()
+        return borrower_display_name(self)
 
 
 class BorrowerCertification(models.Model):
@@ -115,6 +123,81 @@ class Loan(models.Model):
                 name="lending_loan_one_open_loan_per_asset",
             ),
         )
+
+
+class AnnualBorrowerRoster(models.Model):
+    annual_borrower_roster_id = models.AutoField(primary_key=True)
+    year = models.PositiveSmallIntegerField(unique=True)
+    imported_at = models.DateTimeField(default=timezone.now)
+    imported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="annual_borrower_rosters",
+    )
+    is_current = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = (
+            CheckConstraint(
+                condition=Q(year__gte=1000, year__lte=9999),
+                name="lending_annual_borrower_roster_year_valid",
+            ),
+            UniqueConstraint(
+                fields=("is_current",),
+                condition=Q(is_current=True),
+                name="lending_one_current_borrower_roster",
+            ),
+        )
+
+
+class AnnualBorrowerRosterEntry(models.Model):
+    annual_borrower_roster_entry_id = models.AutoField(primary_key=True)
+    annual_roster = models.ForeignKey(
+        AnnualBorrowerRoster,
+        on_delete=models.PROTECT,
+        related_name="entries",
+    )
+    borrower = models.ForeignKey(
+        Borrower,
+        on_delete=models.PROTECT,
+        related_name="annual_roster_entries",
+    )
+    username = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = (
+            UniqueConstraint(
+                fields=("annual_roster", "borrower"),
+                name="lending_annual_roster_borrower_unique",
+            ),
+            CheckConstraint(
+                condition=Q(username=Trim("username")) & ~Q(username=""),
+                name="lending_annual_roster_username_trimmed_nonempty",
+            ),
+        )
+
+    def save(self, *args, **kwargs):
+        self.username = normalize_text(self.username)
+        super().save(*args, **kwargs)
+
+
+def borrower_display_name(borrower, *, imported_username=None):
+    display_name = borrower.display_name.strip()
+    if display_name:
+        return display_name
+
+    existing_name = f"{borrower.first_name} {borrower.last_name}".strip()
+    if existing_name:
+        return existing_name
+
+    if imported_username is None:
+        imported_username = (
+            AnnualBorrowerRosterEntry.objects.filter(borrower=borrower)
+            .order_by("-annual_roster__year")
+            .values_list("username", flat=True)
+            .first()
+        )
+    return imported_username or ""
 
 
 class DamageFlag(models.Model):

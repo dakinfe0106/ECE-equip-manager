@@ -27,12 +27,12 @@ interface AddAssetFormProps {
   isModal?: boolean
 }
 
-function getErrorMessage(error: unknown): string {
+function getErrorMessage(error: unknown, action = 'add assets'): string {
   if (error instanceof AssetLookupError && error.status === 403) {
     if (error.message.toLowerCase().includes('csrf')) {
       return 'The request could not be verified. Refresh the page and try again.'
     }
-    return 'Your account does not have permission to add assets.'
+    return `Your account does not have permission to ${action}.`
   }
   if (error instanceof AssetLookupError) {
     return error.message
@@ -175,7 +175,7 @@ export default function AddAssetForm({
       setNewCertificationName('')
       setCertificationSuccess(`${certification.name} was added to the certification list.`)
     } catch (createError: unknown) {
-      setCertificationError(getErrorMessage(createError))
+      setCertificationError(getErrorMessage(createError, 'manage certifications'))
     } finally {
       setIsCreatingCertification(false)
     }
@@ -201,7 +201,7 @@ export default function AddAssetForm({
       setSavedCertificationIds(updatedIds)
       setCertificationSuccess(`Requirements for ${updatedType.name} were saved.`)
     } catch (updateError: unknown) {
-      setCertificationError(getErrorMessage(updateError))
+      setCertificationError(getErrorMessage(updateError, 'manage certifications'))
     } finally {
       setIsSavingRequirements(false)
     }

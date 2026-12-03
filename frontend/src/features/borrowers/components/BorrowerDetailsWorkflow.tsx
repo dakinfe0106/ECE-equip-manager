@@ -61,7 +61,6 @@ function toBorrowerIdentity(borrower: BorrowerDetailsViewModel): BorrowerIdentit
 
 function isForBorrower(flag: DamageFlag, borrower: BorrowerDetailsViewModel): boolean {
   return flag.borrower_id === borrower.borrower_id
-    && flag.borrower_name === borrower.borrower_name
 }
 
 export default function BorrowerDetailsWorkflow({

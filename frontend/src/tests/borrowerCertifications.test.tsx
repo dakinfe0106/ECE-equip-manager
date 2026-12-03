@@ -73,7 +73,7 @@ describe('Borrower certifications in the details modal', () => {
 
     expect(onSave).toHaveBeenCalledOnce()
     expect(onSave).toHaveBeenCalledWith({
-      first_name: 'Jordan',
+      display_name: 'Jordan Smith',
       certification_ids: [1, 2],
     })
   })
@@ -86,7 +86,7 @@ describe('Borrower certifications in the details modal', () => {
     await user.click(screen.getByRole('button', { name: 'WHMIS' }))
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
 
-    expect(onSave).toHaveBeenCalledWith({ first_name: 'Jordan', certification_ids: [] })
+    expect(onSave).toHaveBeenCalledWith({ display_name: 'Jordan Smith', certification_ids: [] })
   })
 
   it('does not send certification_ids when only the name changed', async () => {
@@ -94,12 +94,12 @@ describe('Borrower certifications in the details modal', () => {
     const onSave = vi.fn().mockResolvedValue(undefined)
     renderModal({ onSave })
 
-    const firstName = screen.getByLabelText('First name *')
-    await user.clear(firstName)
-    await user.type(firstName, 'Jordana')
+    const nameInput = screen.getByLabelText('Borrower Name *')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Jordana Smith')
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
 
-    expect(onSave).toHaveBeenCalledWith({ first_name: 'Jordana' })
+    expect(onSave).toHaveBeenCalledWith({ display_name: 'Jordana Smith' })
   })
 
   it('shows a success message after saving', async () => {

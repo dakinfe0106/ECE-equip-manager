@@ -196,3 +196,26 @@ def test_asset_response_includes_equipment_type_requirements(
     assert response.data["equipment_type"]["required_certifications"] == [
         {"certification_id": certification.certification_id, "name": "Lab Safety"}
     ]
+
+
+def test_requirements_remain_after_an_asset_update(technician_client, equipment_type):
+    certification = Certification.objects.create(name="Lab Safety")
+    equipment_type.certifications.add(certification)
+    asset = Asset.objects.create(
+        type=equipment_type,
+        asset_identifier="TOOL-002",
+        name="Test meter",
+    )
+    expected = [{"certification_id": certification.certification_id, "name": "Lab Safety"}]
+
+    response = technician_client.patch(
+        f"/api/assets/{asset.asset_id}/",
+        {"name": "Renamed meter"},
+        format="json",
+    )
+    detail = technician_client.get(f"/api/assets/{asset.asset_id}/")
+
+    assert response.status_code == 200
+    assert response.data["equipment_type"]["required_certifications"] == expected
+    assert detail.data["equipment_type"]["required_certifications"] == expected
+    assert equipment_type.certifications.count() == 1

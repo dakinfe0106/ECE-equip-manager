@@ -1,10 +1,11 @@
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.views import APIView
 
 from equipmanager.excel import excel_response
 from users.permissions import StaffRolePermissions
 
-from .models import Loan
+from .models import AnnualBorrowerRosterEntry, Loan, borrower_display_name
 
 LENDING_HEADERS = (
     "Loan ID",
@@ -30,8 +31,18 @@ def loan_status(loan, today):
 
 def lending_rows(today):
     # Lending history includes loans whose asset or borrower is archived.
-    loans = Loan.objects.select_related("asset", "borrower").order_by(
-        "-checkout_date", "-loan_id"
+    loans = (
+        Loan.objects.select_related("asset", "borrower")
+        .annotate(
+            borrower_imported_username=Subquery(
+                AnnualBorrowerRosterEntry.objects.filter(
+                    borrower_id=OuterRef("borrower_id")
+                )
+                .order_by("-annual_roster__year")
+                .values("username")[:1]
+            )
+        )
+        .order_by("-checkout_date", "-loan_id")
     )
     for loan in loans:
         borrower = loan.borrower
@@ -40,7 +51,10 @@ def lending_rows(today):
             loan.asset.asset_identifier,
             loan.asset.name,
             borrower.unb_id,
-            f"{borrower.first_name} {borrower.last_name}".strip(),
+            borrower_display_name(
+                borrower,
+                imported_username=loan.borrower_imported_username,
+            ),
             loan.checkout_date,
             loan.expected_return_date,
             loan.actual_return_date,

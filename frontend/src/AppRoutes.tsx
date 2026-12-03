@@ -55,7 +55,8 @@ export default function AppRoutes() {
                 item.inProgress
                 && item.path !== '/maintenance'
                 && item.path !== '/borrowers'
-                && item.path !== '/loans',
+                && item.path !== '/loans'
+                && item.path !== '/import-export',
             )
             .map((item) => (
               <Route key={item.path} element={<RequireAuth roles={item.roles} />}>

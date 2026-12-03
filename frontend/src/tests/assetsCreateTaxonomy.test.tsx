@@ -207,6 +207,63 @@ describe('Add Asset with a new category or equipment type', () => {
     })
   })
 
+  it('shows the backend message when a certification name already exists', async () => {
+    certifications = [{ certification_id: 30, name: 'WHMIS' }]
+    server.use(
+      http.post(`${apiBaseUrl}/certifications/`, () =>
+        HttpResponse.json(
+          { name: ['A certification with this name already exists.'] },
+          { status: 400 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await user.type(await screen.findByLabelText('Add certification'), 'whmis')
+    await user.click(screen.getByRole('button', { name: 'Add certification' }))
+
+    expect(
+      await screen.findByText('A certification with this name already exists.'),
+    ).toBeTruthy()
+    expect(screen.getAllByText('WHMIS')).toHaveLength(1)
+  })
+
+  it('rejects a blank certification name without calling the backend', async () => {
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await screen.findByText('No certifications have been created yet.')
+    await user.type(screen.getByLabelText('Add certification'), '   ')
+    await user.click(screen.getByRole('button', { name: 'Add certification' }))
+
+    expect(await screen.findByText('Enter a certification name.')).toBeTruthy()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('explains a permission error on certifications without mentioning assets', async () => {
+    server.use(
+      http.post(`${apiBaseUrl}/certifications/`, () =>
+        HttpResponse.json(
+          { detail: 'You do not have permission to perform this action.' },
+          { status: 403 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await openAddAsset(user)
+
+    await user.type(await screen.findByLabelText('Add certification'), 'WHMIS')
+    await user.click(screen.getByRole('button', { name: 'Add certification' }))
+
+    expect(
+      await screen.findByText('Your account does not have permission to manage certifications.'),
+    ).toBeTruthy()
+  })
+
   it('assigns a certification to a newly created equipment type', async () => {
     const user = userEvent.setup()
     renderAssetsPage()
