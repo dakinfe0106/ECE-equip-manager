@@ -1,4 +1,3 @@
-
 import binascii
 import logging
 
@@ -29,6 +28,7 @@ from .serializers import (
     PasswordResetRequestSerializer,
     TechnicianAccountCreateSerializer,
     TechnicianAccountSerializer,
+    TechnicianAccountUpdateSerializer,
     TechnicianProfileSerializer,
 )
 from .services import (
@@ -158,7 +158,6 @@ class PasswordResetConfirm(APIView):
             return Response({'detail': 'This reset link is invalid or has expired.'}, status=400)
         if not default_token_generator.check_token(user, token):
             return Response({'detail': 'This reset link is invalid or has expired.'}, status=400)
-
         serializer = PasswordResetConfirmSerializer(
             data=request.data, context={'user': user},
         )
@@ -187,6 +186,33 @@ class TechnicianAccounts(APIView):
         except TechnicianAccountRuleError as exc:
             return Response(exc.errors, status=exc.status)
         return Response(TechnicianAccountSerializer(account).data, status=201)
+
+
+@method_decorator(never_cache, name='dispatch')
+@method_decorator(csrf_protect, name='dispatch')
+class UpdateTechnicianAccount(APIView):
+    """Update permitted profile fields for an existing Technician account."""
+
+    permission_classes = (IsAuthenticated, IsTechnician)
+
+    def patch(self, request, user_id):
+        if request.user.pk == user_id:
+            return Response(
+                {'detail': 'Update your own profile in Account Settings.'},
+                status=403,
+            )
+
+        try:
+            account = User.objects.get(pk=user_id, role=User.Role.TECHNICIAN)
+        except User.DoesNotExist:
+            return Response({'detail': 'Technician account not found.'}, status=404)
+
+        serializer = TechnicianAccountUpdateSerializer(
+            account, data=request.data, partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(TechnicianAccountSerializer(account).data)
 
 
 @method_decorator(never_cache, name='dispatch')
