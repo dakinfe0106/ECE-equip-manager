@@ -128,7 +128,7 @@ describe('BorrowerDetailsModal', () => {
     expect(closeButton.className).toContain('text-[#637083]')
     expect(closeButton.className).toContain('hover:bg-[#eef2f7]')
     expect(closeButton.closest('[role="dialog"]')?.parentElement?.className).toContain('p-5')
-    expect(closeButton.closest('[role="dialog"]')?.parentElement?.className).toContain('backdrop-blur-[2px]')
+    expect(closeButton.closest('[role="dialog"]')?.parentElement?.className).not.toContain('backdrop-blur')
     expect(screen.getByRole('dialog').querySelector('footer')?.className).toContain('min-h-[70px]')
 
     const saveButton = screen.getByRole('button', { name: 'Save Changes' })

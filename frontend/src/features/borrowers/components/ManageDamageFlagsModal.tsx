@@ -175,7 +175,7 @@ export default function ManageDamageFlagsModal({
   )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-4 backdrop-blur-[2px] max-[480px]:p-2">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-4 max-[480px]:p-2">
       <div
         ref={dialogRef}
         role="dialog"
