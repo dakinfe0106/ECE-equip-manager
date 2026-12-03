@@ -6,6 +6,7 @@ from .models import (
     NAME_NEEDS_ALNUM,
     Asset,
     Category,
+    Certification,
     EquipmentType,
     category_exists_message,
     type_exists_message,
@@ -25,21 +26,45 @@ class CategorySerializer(serializers.ModelSerializer):
         read_only_fields = ("category_id",)
 
 
+class CertificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Certification
+        fields = ("certification_id", "name")
+        read_only_fields = ("certification_id",)
+
+
 class EquipmentTypeSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
+    required_certifications = CertificationSerializer(
+        many=True,
+        source="certifications",
+        read_only=True,
+    )
 
     class Meta:
         model = EquipmentType
-        fields = ("type_id", "name", "description", "category", "is_deleted")
+        fields = (
+            "type_id",
+            "name",
+            "description",
+            "category",
+            "is_deleted",
+            "required_certifications",
+        )
         read_only_fields = ("type_id", "is_deleted")
 
 
 class AssetEquipmentTypeSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
+    required_certifications = CertificationSerializer(
+        many=True,
+        source="certifications",
+        read_only=True,
+    )
 
     class Meta:
         model = EquipmentType
-        fields = ("type_id", "name", "description", "category")
+        fields = ("type_id", "name", "description", "category", "required_certifications")
         read_only_fields = ("type_id",)
 
 
@@ -96,6 +121,26 @@ class CategoryCreateSerializer(CategorySerializer):
         return value
 
 
+class CertificationCreateSerializer(CertificationSerializer):
+    name = serializers.CharField(
+        max_length=255,
+        trim_whitespace=True,
+        error_messages={
+            "blank": "Enter a certification name.",
+            "required": "Enter a certification name.",
+        },
+    )
+
+    def validate_name(self, value):
+        if not value:
+            raise serializers.ValidationError("Enter a certification name.")
+        if Certification.objects.filter(name__iexact=value).exists():
+            raise serializers.ValidationError(
+                "A certification with this name already exists."
+            )
+        return value
+
+
 class EquipmentTypeCreateSerializer(serializers.ModelSerializer):
     category_id = serializers.PrimaryKeyRelatedField(
         source="category",
@@ -118,6 +163,31 @@ class EquipmentTypeCreateSerializer(serializers.ModelSerializer):
         if existing is not None:
             raise serializers.ValidationError({"name": type_exists_message(existing)})
         return attrs
+
+
+class EquipmentTypeCertificationRequirementsSerializer(serializers.Serializer):
+    certification_ids = serializers.PrimaryKeyRelatedField(
+        queryset=Certification.objects.all(),
+        many=True,
+        allow_empty=True,
+    )
+
+    def to_internal_value(self, data):
+        if hasattr(data, "keys"):
+            unknown = set(data.keys()) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError(
+                    {field: "This field is not accepted." for field in sorted(unknown)}
+                )
+        return super().to_internal_value(data)
+
+    def validate_certification_ids(self, certifications):
+        ids = [certification.certification_id for certification in certifications]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError(
+                "Do not include the same certification more than once."
+            )
+        return certifications
 
 
 class AssetCreateSerializer(serializers.ModelSerializer):

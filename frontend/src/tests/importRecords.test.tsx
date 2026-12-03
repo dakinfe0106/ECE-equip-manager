@@ -11,7 +11,7 @@ import * as maintenanceApi from '../features/maintenance/api'
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const technician: CurrentUser = {
-  id: 7, username: 'tech', first_name: 'Tess', last_name: 'Tech', role: 'TECHNICIAN', role_label: 'Technician',
+  id: 7, username: 'tech', first_name: 'Tess', last_name: 'Tech', email: 'tech@example.test', role: 'TECHNICIAN', role_label: 'Technician',
 }
 const administrator: CurrentUser = { ...technician, id: 9, username: 'admin', role: 'ADMINISTRATOR', role_label: 'Administrator' }
 

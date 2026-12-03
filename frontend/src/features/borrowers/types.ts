@@ -1,3 +1,5 @@
+import type { CertificationOption } from '../assets/api'
+
 export type BorrowerStanding = 'Good' | 'Overdue' | 'Damage flag'
 export type BorrowerListStanding =
   | 'good_standing'
@@ -38,6 +40,7 @@ export interface BorrowerDetailsViewModel {
   eligibility_status?: BorrowerEligibilityStatus
   standing?: BorrowerListStanding
   active_loans_count?: number
+  certifications?: CertificationOption[]
   negligent_damage_flag?: boolean
   unresolved_damage_flag_count?: number
   damage_warning_level?: DamageWarningLevel

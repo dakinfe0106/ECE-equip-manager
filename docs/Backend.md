@@ -16,8 +16,8 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 
 ## 1. Current state
 
-- `inventory` provides authenticated category and equipment-type lookups and creation, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
-- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/` returns active open-loan counts plus backend-calculated standing and provisional eligibility; a currently authorized borrower with no overdue open loans and fewer than three unresolved reviewed damage incidents is `eligible`, while missing authorization, overdue loans, or a damage restriction is `ineligible`. `unavailable` is reserved for unknown required borrower inputs when no known restriction already makes the borrower ineligible. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. The API exposes an effective `display_name`, imported username when available, `is_manual_enrollment`, the separate legacy negligent-damage boolean, eligibility, standing, open-loan count, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates `display_name`; legacy `first_name`/`last_name` payloads remain supported. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Resolution records the authenticated staff member server-side; the API keeps `resolved_by` as the username and adds read-only `resolved_by_display_name`, using the full name when available and username otherwise. `POST /api/borrowers/annual-import/` validates and atomically reconciles the current annual authorization list; see [database.md](database.md#import-reporting-retention). The annual-list upload is available from the Import Records tab on `/import-export`, alongside the equipment spreadsheet import. Inventory and lending exports remain available on the Export Records tab. Checkout enforces current-list authorization plus existing overdue-loan and damage-based restrictions. Certification data and expiry rules remain pending client input; provisional `eligible` status does not verify required equipment certifications. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
+- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
+- `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/` returns active open-loan counts plus backend-calculated standing and provisional eligibility; a currently authorized borrower with no overdue open loans and fewer than three unresolved reviewed damage incidents is `eligible`, while missing authorization, overdue loans, or a damage restriction is `ineligible`. `unavailable` is reserved for unknown required borrower inputs when no known restriction already makes the borrower ineligible. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. The API exposes an effective `display_name`, imported username when available, `is_manual_enrollment`, the separate legacy negligent-damage boolean, eligibility, standing, open-loan count, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates `display_name`; legacy `first_name`/`last_name` payloads remain supported. `POST` and `PATCH` also accept `certification_ids`; on `PATCH` the list replaces the borrower's certifications, an empty list removes them all, and omitting it leaves them unchanged. Duplicate or unknown IDs return 400. The detail response lists the borrower's `certifications` as `{certification_id, name}`. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Resolution records the authenticated staff member server-side; the API keeps `resolved_by` as the username and adds read-only `resolved_by_display_name`, using the full name when available and username otherwise. `POST /api/borrowers/annual-import/` validates and atomically reconciles the current annual authorization list; see [database.md](database.md#import-reporting-retention). The annual-list upload is available from the Import Records tab on `/import-export`, alongside the equipment spreadsheet import. Inventory and lending exports remain available on the Export Records tab. Checkout enforces current-list authorization plus existing overdue-loan and damage-based restrictions. Certification expiry rules remain pending client input; provisional `eligible` status does not verify required equipment certifications. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail/update/completion endpoints and an active-technician lookup; creating and completing records update asset status transactionally.
 - `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
 - `users.User(AbstractUser)` is the custom `AUTH_USER_MODEL`; its required `role` stores `TECHNICIAN`, `FACULTY`, or `ADMINISTRATOR`. Django admin creation/edit forms expose the role, and `createsuperuser` prompts for it through `REQUIRED_FIELDS`. Existing accounts receive `ADMINISTRATOR` in migration `users.0002`; new accounts have no default role. Role assignment does not grant staff/superuser flags or Django permissions.
@@ -139,13 +139,43 @@ A successful checkout returns 201 with the same twelve fields as the GET loan
 representation, null return fields, and calculated `on_loan` status. GET search,
 filters, ordering, and permissions remain unchanged. Session writes require CSRF.
 
-**Unresolved Issue #113 dependency:** Certification, BorrowerCertification, and
-TypeCertification are documented but not implemented. Borrower `eligible` status
-is provisional and reflects only annual authorization, overdue loans, and
-reviewed damage incidents; it does not verify certification or claim full Issue
-#113 acceptance. Annual-list membership remains required for checkout. Dawn has
-not yet provided certification data or expiry rules; no certification data,
-flags, or success claims are fabricated.
+**Unresolved Issue #113 dependency:** Certification and TypeCertification are
+implemented in `inventory`, and BorrowerCertification in `lending`. Checkout
+still does not verify that a borrower holds each required certification.
+Borrower `eligible` status is provisional and reflects only annual
+authorization, overdue loans, and reviewed damage incidents; it does not claim
+full Issue #113 acceptance. Annual-list membership remains required for
+checkout. Issue #104's optional expiry date is not implemented: the schema has
+no expiry column, so assignments stay until removed.
+
+### Issue #122: certification catalog
+
+`GET /api/certifications/` lists certification IDs and names to authenticated
+application roles. `POST /api/certifications/` is limited to Technicians and
+Administrators and accepts `{ "name": "WHMIS" }`. Names are trimmed, required,
+and unique ignoring case; duplicate names return 400, including when concurrent
+requests race.
+
+The Assets form displays the catalog and lets Technicians add certification
+names. Equipment-type requirements are described in the Issue #107 section
+below; borrower assignments are described under `lending`, and expiry and
+checkout enforcement are not implemented.
+
+### Issue #107: equipment-type certification requirements
+
+`GET /api/equipment-types/` and asset representations include
+`required_certifications`, an array of `{certification_id, name}` records.
+`GET /api/equipment-types/<type_id>/certifications/` returns the equipment-type
+representation, and `PUT` replaces its requirement set with
+`{ "certification_ids": [1, 2] }`. An empty list clears all requirements.
+Duplicate IDs or unknown certifications return 400. Only Technicians and
+Administrators can change requirements; authenticated Faculty can read them.
+
+The Assets form lets Technicians and Administrators manage requirements for a
+selected or newly created equipment type. Requirement links use the
+`TypeCertification` composite primary key. This work builds on the catalog in
+Issue #122; borrower assignments are described under `lending`, and expiry and
+checkout enforcement are not implemented.
 
 ### Issues #83 and #86: annual borrower-list import and reconciliation
 
@@ -241,7 +271,7 @@ Cross-app imports are allowed where ownership requires them. For example, `lendi
 ### Models
 
 - Name the primary key as [database.md](database.md#1-conventions) shows, for example `category_id = models.AutoField(primary_key=True)`. `users.User` keeps Django's default `id`. URLs capture the key as `pk`.
-- Join models use `pk = models.CompositePrimaryKey('borrower_id', 'certification_id')`. Django admin cannot register models with a composite primary key, so manage these links through the parent records.
+- Join models use `pk = models.CompositePrimaryKey(...)` over their foreign-key fields (for example, `type` and `certification` on `TypeCertification`). Django admin cannot register models with a composite primary key, so manage these links through the parent records.
 - Reference users through `settings.AUTH_USER_MODEL`, for example the maintenance technician foreign key.
 - Trim strings at every entry point before saving:
   - API: DRF `CharField` trims by default. The exception is a password field: use `trim_whitespace=False` to preserve the exact credential. Login usernames are trimmed.
@@ -428,11 +458,18 @@ Implemented in `users/views.py`, `users/serializers.py`, and `users/urls.py`. Re
 | `POST` | `/api/auth/login/` | Public, CSRF-protected. Body `{username, password}`. Returns `200` with the current user or `400` for invalid credentials. |
 | `POST` | `/api/auth/logout/` | Public, CSRF-protected, idempotent. Ends the session. Returns `204`, including when already signed out. |
 | `GET` | `/api/auth/me/` | Returns the current user, or `403` when not logged in. |
+| `GET`, `PATCH` | `/api/auth/profile/` | Active Technician only. Reads or updates the signed-in Technician's first name, last name, and email. Username and role are read-only. |
+| `POST` | `/api/auth/password/change/` | Active Technician only, CSRF-protected. Requires current password, new password, and confirmation; preserves the current session and invalidates other sessions. |
+| `POST` | `/api/auth/password/reset/` | Public, CSRF-protected. Accepts `{email}` and always returns the same `202` message; emails a one-time link only for an active Technician with that email. |
+| `POST` | `/api/auth/password/reset/confirm/` | Public, CSRF-protected. Accepts `{uid, token, new_password, confirm_password}`; invalid or expired links return a generic error. |
 
 Notes for the implementation:
 
-- Login and current-user responses contain `id`, `username`, `first_name`, `last_name`, `role`, and `role_label`. Both role fields are read-only: `role` is the stored uppercase value and `role_label` comes from Django choices. The CSRF response is `{csrfToken}`.
-- Missing/blank login fields return DRF field errors with `400`. Unknown users, wrong passwords, and inactive accounts receive the same `400` response: `{"non_field_errors": ["Incorrect username or password."]}`. Password whitespace is significant. Missing/invalid CSRF tokens and untrusted origins receive `403`.
+- Login and current-user responses contain `id`, `username`, `first_name`, `last_name`, `email`, `role`, and `role_label`. Role fields are read-only. The CSRF response is `{csrfToken}`.
+- Missing/blank login fields return DRF field errors with `400`. Unknown users, wrong passwords, inactive accounts, and active failed-login cooldowns receive the same `400` response: `{"non_field_errors": ["Incorrect username or password."]}`. Password whitespace is significant. Missing/invalid CSRF tokens and untrusted origins receive `403`.
+- Login protection allows five failed attempts in a 15-minute window per normalized username and client IP, then denies sign-in for 15 minutes. Successful sign-in clears that bucket. The database stores only an HMAC bucket key, not the username or IP. Run `python manage.py prune_expired_login_windows` daily to remove expired records.
+- Sessions expire after 30 minutes of inactivity. `SESSION_SAVE_EVERY_REQUEST` refreshes the inactivity deadline on each request. Password-reset links expire after one hour and become invalid immediately after use.
+- Configure `FRONTEND_BASE_URL` and SMTP `EMAIL_*` variables in the local or deployment environment to deliver reset links. Never use the console email backend outside isolated tests because it prints bearer reset links.
 
 - Use `django.contrib.auth.authenticate()` and `login()`. Do not write password handling.
 - DRF skips CSRF checks for anonymous requests, and `APIView.as_view()` returns a CSRF-exempt view. Putting `@csrf_protect` on the class, on `post()`, or around `as_view()` in `urls.py` does **not** work. Use `@method_decorator(csrf_protect, name='dispatch')` on the login view class, and test it with `APIClient(enforce_csrf_checks=True)`.
@@ -445,6 +482,7 @@ Notes for the implementation:
   - Frontend requests use `credentials: 'include'` and send the `X-CSRFToken` header on `POST`, `PATCH`, and `DELETE`.
   - Login/logout obtain a CSRF token immediately before submission. Login fetches a refreshed token after Django rotates it. Existing asset writes use the current CSRF cookie.
   - `AuthProvider` checks `/auth/me/` at startup. A business request with `403` triggers a background session recheck without replaying the operation. A valid session retains the page's permission/CSRF error; an anonymous session returns to login.
+  - Profile and password self-service APIs, Settings, and technician-account navigation are restricted to active Technicians. Other page-role rules remain unchanged.
   - `users/tests.py` uses `APIClient(enforce_csrf_checks=True)` for authentication, inactive accounts, token rotation, origins, and revocation coverage.
 
 ## 7. Permissions

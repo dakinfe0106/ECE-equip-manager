@@ -8,6 +8,7 @@ export const technicianAuth: AuthState = {
     username: 'shop-tech',
     first_name: 'Shop',
     last_name: 'Technician',
+    email: 'shoptech@example.test',
     role: 'TECHNICIAN',
     role_label: 'Technician',
   },

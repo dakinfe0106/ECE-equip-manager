@@ -144,6 +144,8 @@ Each persisted edit creates an audit row in the same transaction as the incident
 
 ### Certification
 
+Implemented in `inventory` migration `0004_certification`.
+
 | Column | Type         | Nullable | Constraints/default                     |
 | ------ | ------------ | -------- | --------------------------------------- |
 | certification_id | int          | No       | PK                                      |
@@ -151,14 +153,20 @@ Each persisted edit creates an audit row in the same transaction as the incident
 
 ### BorrowerCertification
 
+Implemented in `lending` migration `0005_borrower_certification`.
+
 | Column           | Type   | Nullable | Constraints/default                |
 | ---------------- | ------ | -------- | ---------------------------------- |
 | borrower_id      | int    | No       | FK → Borrower.borrower_id (`PROTECT`)       |
 | certification_id | int    | No       | FK → Certification.certification_id (`PROTECT`)  |
 
 **Key:** composite primary key `(borrower_id, certification_id)`.
+The schema has no expiry column, so an assignment stays until a technician
+removes it. Issue #104's optional expiry date is not implemented.
 
 ### TypeCertification
+
+Implemented in `inventory` migration `0005_equipment_type_certifications`.
 
 | Column           | Type   | Nullable | Constraints/default                |
 | ---------------- | ------ | -------- | ---------------------------------- |
@@ -218,6 +226,20 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 `Borrower.unb_id` and `SystemUser.unb_id` are **independently** unique; the same person may appear in both tables. The approved Technician, Faculty, and Administrator access roles are stored in `users.User.role`. The backend enforces the role policy for each protected operation; a role label alone is never authorization.
 
+### LoginFailureWindow
+
+Short-lived failed-login state for the approved five-attempt/15-minute cooldown policy. The key is an HMAC of the normalized username and client IP so raw identifiers are not stored.
+
+| Column | Type | Nullable | Constraints/default |
+| --- | --- | --- | --- |
+| key | varchar(64) | No | PK; HMAC bucket key |
+| failed_attempts | smallint | No | Default `0` |
+| window_started_at | timestamp | No | Start of current 15-minute window |
+| locked_until | timestamp | **Yes** | End of the 15-minute sign-in cooldown |
+| updated_at | timestamp | No | Automatically updated |
+
+Expired rows are removed by `python manage.py prune_expired_login_windows`; deployments should schedule it daily.
+
 ## 3. Relationships
 
 - Category **1 → many** EquipmentType.
@@ -234,7 +256,7 @@ SystemUser is the logical record for people who sign in to the application. It i
 
 ### Checkout and return
 
-1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ now enforces borrower overdue and damage standing during checkout. Certification checks remain pending because Certification, BorrowerCertification, and TypeCertification exist only in this specification, not in implemented models. Unexpired-certification verification for Issue #113 also needs an agreed expiry model; the current convention specifies no automatic expiry.
+1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. Certification, TypeCertification and BorrowerCertification are implemented; certification-based checkout checks remain pending. Issue #104's optional expiry date is not implemented because the schema has no expiry column.
 2. The asset, its equipment type, and its category must not be soft-deleted. An asset must be `Available` to be checked out; `Retired` assets require explicit reactivation first.
 3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it records the return date and condition atomically with the asset status. Intact returns set `Available`. Damaged returns set `Under_Maintenance` and hand off to maintenance-record creation.
 4. A borrower who later becomes ineligible may keep and return an existing loan, but may not start new loans.
@@ -306,7 +328,7 @@ is required.
 
 ## 5. Permissions scope
 
-Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only authorized personnel may access the web application; temporary staff access must be revocable. **Working policy:** Technicians manage inventory, borrowers, loans, certifications, and maintenance; Faculty may view inventory and analytics; Administrators have these abilities plus user-access management. The current implementation stores each role on `users.User.role`; available inventory endpoints allow all roles to read and only Technicians and Administrators to create, change, or delete inventory. As additional business endpoints are added, enforce each role's policy server-side. Revisit only if client feedback changes required actions.
+Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only authorized personnel may access the web application; temporary staff access must be revocable. **Working policy:** Technicians manage inventory, borrowers, loans, certifications, and maintenance; Faculty may view inventory and analytics; Administrators retain their existing permissions on other application areas. Per the client clarification, account self-service and technician-account management are available only to active Technicians, and all Technicians have equal access there. These account-area rules do not change other page permissions. The current implementation stores each role on `users.User.role`; available inventory endpoints allow all roles to read and only Technicians and Administrators to create, change, or delete inventory. Enforce each role's policy server-side.
 
 ## 6. Implementation and migrations
 
