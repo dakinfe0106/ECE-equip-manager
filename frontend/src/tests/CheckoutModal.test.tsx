@@ -585,7 +585,11 @@ describe('CheckoutModal integration', () => {
             ),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(await screen.findByText('Equipment 1')).toBeTruthy()
         expect(screen.getByText('Equipment 10')).toBeTruthy()
@@ -633,7 +637,11 @@ describe('CheckoutModal integration', () => {
             }),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(await screen.findByText('Page 1 of 2')).toBeTruthy()
 
@@ -675,7 +683,11 @@ describe('CheckoutModal integration', () => {
             }),
         )
 
-        render(<LendingPage />)
+        render(
+            <MemoryRouter initialEntries={['/loans']}>
+                <LendingPage />
+            </MemoryRouter>,
+        )
 
         expect(
             await screen.findByText('Unable to load lending records'),

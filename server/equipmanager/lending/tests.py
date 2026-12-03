@@ -791,7 +791,11 @@ def test_borrower_detail_status_and_open_loan_count_match_borrower_list(
         "unauthorized",
     ):
         borrower = borrower_filter_records[key]
-        detail = borrower_client.get(f"/api/borrowers/{borrower.borrower_id}/")
+        with patch(
+            "lending.views.timezone.localdate",
+            return_value=borrower_filter_records["today"],
+        ):
+            detail = borrower_client.get(f"/api/borrowers/{borrower.borrower_id}/")
         list_row = list_rows[borrower.unb_id]
 
         assert detail.status_code == 200
