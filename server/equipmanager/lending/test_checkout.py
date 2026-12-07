@@ -13,7 +13,7 @@ from django.utils import timezone
 from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
-from inventory.models import Asset, Category, EquipmentType
+from inventory.models import Asset, Category, Certification, EquipmentType
 
 from .models import (
     AnnualBorrowerRoster,
@@ -62,6 +62,37 @@ def assert_no_checkout(data):
     assert not Loan.objects.filter(asset=data.asset).exists()
     data.asset.refresh_from_db()
     assert data.asset.status == Asset.Status.AVAILABLE
+
+
+def test_checkout_rejects_missing_required_certifications(checkout_data):
+    data = checkout_data
+    whmis = Certification.objects.create(name="WHMIS")
+    first_aid = Certification.objects.create(name="First Aid")
+    data.asset.type.certifications.add(whmis, first_aid)
+    data.borrower.certifications.add(whmis)
+
+    response = post_checkout(data)
+
+    assert response.status_code == 400
+    assert str(response.data["borrower_id"]) == (
+        "This borrower is missing required certifications: First Aid."
+    )
+    assert_no_checkout(data)
+
+
+def test_checkout_allows_all_multiple_required_certifications(checkout_data):
+    data = checkout_data
+    whmis = Certification.objects.create(name="WHMIS")
+    first_aid = Certification.objects.create(name="First Aid")
+    data.asset.type.certifications.add(whmis, first_aid)
+    data.borrower.certifications.add(whmis, first_aid)
+
+    assert post_checkout(data).status_code == 201
+
+
+def test_checkout_allows_equipment_without_certification_requirements(checkout_data):
+    assert not checkout_data.asset.type.certifications.exists()
+    assert post_checkout(checkout_data).status_code == 201
 
 
 @pytest.mark.parametrize("role", ["TECHNICIAN", "ADMINISTRATOR"])

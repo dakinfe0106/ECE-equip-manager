@@ -63,6 +63,27 @@ def checkout_asset(*, asset_id, borrower_id, expected_return_date):
             "borrower_id", "This borrower has three or more unresolved reviewed damage flags."
         )
 
+    required_certifications = list(asset.type.certifications.all())
+    required_certification_ids = {
+        certification.certification_id for certification in required_certifications
+    }
+    assigned_certification_ids = set(
+        borrower.certifications.filter(
+            certification_id__in=required_certification_ids
+        ).values_list("certification_id", flat=True)
+    )
+    missing_certification_names = [
+        certification.name
+        for certification in required_certifications
+        if certification.certification_id not in assigned_certification_ids
+    ]
+    if missing_certification_names:
+        names = ", ".join(missing_certification_names)
+        raise CheckoutRuleError(
+            "borrower_id",
+            f"This borrower is missing required certifications: {names}.",
+        )
+
     # A savepoint keeps the outer transaction usable when identifying a race.
     try:
         with transaction.atomic():

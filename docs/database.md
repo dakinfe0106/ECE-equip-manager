@@ -175,6 +175,12 @@ Implemented in `inventory` migration `0005_equipment_type_certifications`.
 
 **Key:** composite primary key `(type_id, certification_id)`. Certification requirements are defined **per equipment type**, not per individual asset.
 
+At checkout, the borrower's `BorrowerCertification` assignments must include
+every certification required by the selected asset's equipment type. Missing
+assignments block checkout. This check is equipment-specific and separate from
+general borrower eligibility. The schema has no certification expiry field, so
+checkout does not apply expiry rules.
+
 ### Loan
 
 Implemented in `lending.models.Loan` by `0002_loan`, joined with the damage-flag
@@ -256,7 +262,7 @@ Expired rows are removed by `python manage.py prune_expired_login_windows`; depl
 
 ### Checkout and return
 
-1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. Certification, TypeCertification and BorrowerCertification are implemented; certification-based checkout checks remain pending. Issue #104's optional expiry date is not implemented because the schema has no expiry column.
+1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces annual authorization, borrower overdue and damage standing, and required equipment-type certifications during checkout. Issue #104's optional expiry date is not implemented because the schema has no expiry column.
 2. The asset, its equipment type, and its category must not be soft-deleted. An asset must be `Available` to be checked out; `Retired` assets require explicit reactivation first.
 3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it records the return date and condition atomically with the asset status. Intact returns set `Available`. Damaged returns set `Under_Maintenance` and hand off to maintenance-record creation.
 4. A borrower who later becomes ineligible may keep and return an existing loan, but may not start new loans.
@@ -273,7 +279,7 @@ is required.
 
 1. Record a damage incident only after a technician has reviewed and confirmed negligent damage. A damaged return alone is not evidence of negligence and never creates a flag automatically.
 2. Damage warning level is based only on reviewed incidents with unresolved status: zero is no warning, one is a first warning, two is a final warning, and three or more is damage-ineligible. Resolved incidents remain in history but do not count.
-3. Provisional borrower eligibility under currently implemented rules requires current annual-list authorization, no overdue open loans, and fewer than three unresolved reviewed incidents. Missing authorization, overdue loans, or three or more such incidents make the borrower ineligible. An unknown required input makes status unavailable. Checkout enforces the same annual authorization, overdue, and damage restrictions. Certification verification remains pending, so provisional `Eligible` does not confirm that a borrower holds required equipment certifications.
+3. Provisional borrower eligibility under currently implemented rules requires current annual-list authorization, no overdue open loans, and fewer than three unresolved reviewed incidents. Missing authorization, overdue loans, or three or more such incidents make the borrower ineligible. An unknown required input makes status unavailable. Checkout enforces the same annual authorization, overdue, and damage restrictions, and separately checks certifications required by the selected equipment type. Provisional `Eligible` does not confirm that a borrower holds the certifications required for particular equipment.
 4. `Borrower.negligent_damage_flag` remains a separate legacy indicator. It is not incident history and is not used to calculate counts, warning levels, or eligibility. Existing values are not migrated into incident rows.
 5. Editing corrects the existing incident without changing its borrower, identity, review state, or resolution status. The backend records the authenticated editor, server timestamp, and changed field names. Resolving requires a reason and preserves the incident history.
 
@@ -316,9 +322,10 @@ is required.
   overdue loans, or three or more such incidents result in `Ineligible`;
   `Unavailable` is reserved for a required per-borrower input that is unknown
   when no known restriction already makes the borrower ineligible.
-  Certification data and verification are pending client input; no certification
-  records or expiry rules are inferred, and `Eligible` does not assert that
-  required equipment certifications are held. Checkout continues to enforce
+  Assigned certifications are checked against the selected equipment type at
+  checkout; this check does not affect general borrower eligibility. No expiry
+  rules are inferred, and `Eligible` does not assert that required equipment
+  certifications are held. Checkout continues to enforce
   current annual authorization and existing overdue/damage restrictions.
 - Inventory spreadsheet imports add only. A row's category is its Category cell, or the sheet name when the sheet has no Category column. Matching categories and types (by name key) are reused; assets already in inventory (same category, type, name, acquisition date and serial number) are counted and skipped; problematic rows are rejected and reported. Existing records are never changed. In Repair or Under maintenance rows open a Repair record for the chosen technician; On loan rows are imported as Available and listed for checkout. Asset IDs in the file are ignored; new assets get generated IDs.
 - Preserve lending and maintenance history for availability, utilization, borrowing, and borrower analytics. Derive overdue status from open loans whose expected return date is before today's date.

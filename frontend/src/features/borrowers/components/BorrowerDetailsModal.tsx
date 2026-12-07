@@ -273,7 +273,9 @@ export default function BorrowerDetailsModal({
                     <span className="text-[11px] text-muted">Eligibility status unavailable.</span>
                   )}
                   <p className="mt-1 mb-0 text-[10px] text-muted">
-                    Eligibility is provisional. Certifications are not yet verified.
+                    Eligibility covers authorization, overdue loans, and reviewed
+                    damage. Required certifications are checked at checkout for
+                    the selected equipment type.
                   </p>
                 </dd>
               </div>

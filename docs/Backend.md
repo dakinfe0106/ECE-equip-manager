@@ -44,8 +44,10 @@ unresolved reviewed damage incidents produce `eligible`; missing authorization,
 overdue equipment, or three or more such incidents produce `ineligible`.
 `unavailable` is reserved for a required per-borrower input that is unknown
 when no known restriction already makes the borrower ineligible.
-This status does not include certification verification and must not be read as
-confirmation that a borrower holds required equipment certifications.
+This status does not include equipment-specific certification requirements and
+must not be read as confirmation that a borrower holds the certifications
+required by any particular equipment type. Checkout verifies those assignments
+against the selected asset's equipment type on both the client and server.
 
 The optional `standing` values are `good_standing`, `first_warning`,
 `final_warning`, `restricted`, and `overdue`. Overdue takes precedence over
@@ -56,9 +58,9 @@ filtered queryset. Invalid nonempty filter values return 400.
 
 `GET /api/borrowers/<borrower_id>/` and the response to `PATCH` include the
 same eligibility, standing, and open-loan count fields as the list, along with
-the identity and damage summary. Both endpoints use the same restriction
-calculation; the detail response does not return certification or individual
-active/overdue loan details.
+the identity, damage summary, and assigned certifications. Both endpoints use
+the same restriction calculation; the detail response does not return
+individual active/overdue loan details.
 
 Borrower create and edit forms submit a single `display_name`. For new manual
 borrowers, the complete unsplit display name is also stored in legacy
@@ -125,7 +127,10 @@ The service locks the borrower first (the same row used by damage-flag services)
 then the asset. It rejects soft-deleted borrowers, assets, types, and categories;
 borrowers not present in the current annual roster; assets not Available;
 existing open loans on the asset; borrower overdue open loans; and
-damage-ineligible borrowers using `damage_flag_summary()`.
+damage-ineligible borrowers using `damage_flag_summary()`. It also compares
+required certifications for the asset's equipment type with the borrower's
+assigned certifications and returns the missing names when rejecting checkout.
+This equipment-specific check does not apply expiry rules.
 Only unresolved reviewed persistent incidents count: fewer than three permits
 checkout; three or more denies it. The legacy boolean is not authoritative.
 
@@ -139,14 +144,14 @@ A successful checkout returns 201 with the same twelve fields as the GET loan
 representation, null return fields, and calculated `on_loan` status. GET search,
 filters, ordering, and permissions remain unchanged. Session writes require CSRF.
 
-**Unresolved Issue #113 dependency:** Certification and TypeCertification are
-implemented in `inventory`, and BorrowerCertification in `lending`. Checkout
-still does not verify that a borrower holds each required certification.
-Borrower `eligible` status is provisional and reflects only annual
-authorization, overdue loans, and reviewed damage incidents; it does not claim
-full Issue #113 acceptance. Annual-list membership remains required for
-checkout. Issue #104's optional expiry date is not implemented: the schema has
-no expiry column, so assignments stay until removed.
+**Issue #113 certification enforcement:** Certification and TypeCertification
+are implemented in `inventory`, and BorrowerCertification in `lending`.
+Checkout rejects a borrower who lacks any certification required by the
+selected equipment type. Borrower `eligible` status remains separate and
+provisional: it reflects only annual authorization, overdue loans, and reviewed
+damage incidents. Annual-list membership remains required for checkout.
+Issue #104's optional expiry date is not implemented: the schema has no expiry
+column, so assignments stay until removed.
 
 ### Issue #122: certification catalog
 
