@@ -61,7 +61,7 @@
 
 **Generated Asset IDs:** every new asset, whether created through the API, Django admin, or an import, gets the next ID from the PostgreSQL sequence `inventory_asset_identifier_seq`, formatted as `EMS-` followed by at least six digits (`EMS-000123`). A number whose ID already exists, ignoring case, is skipped. Users cannot enter or change Asset IDs. IDs created before generation existed keep their values.
 
-Asset ID search trims surrounding whitespace and matches identifiers by case-insensitive substring. A full identifier returns its matching asset. Asset results are paginated at 20 per page. Results exclude assets whose asset, equipment type, or category is soft-deleted.
+Asset ID search trims surrounding whitespace and matches identifiers by case-insensitive substring. A full identifier returns its matching asset. Asset results are paginated at 20 per page. The default list excludes assets whose asset, equipment type, or category is soft-deleted. The Include Archived list also returns archived assets, including those under archived parents, so they can be inspected and restored after their parent is restored; it does not expose active assets under archived parents.
 
 ### Borrower
 
@@ -288,7 +288,9 @@ is required.
 1. Starting maintenance requires an asset with no active loan or open maintenance record. The asset must be `Available` for ordinary maintenance or already `Under_Maintenance` with its latest loan completed as `Damaged`. Create the open record and set or retain `Under_Maintenance` in one transaction.
 2. Only one maintenance record can be open for an asset; completing it fills `end_date` and makes the asset `Available` unless a separate permitted transition is needed.
 3. Retirement makes an asset unavailable for checkout. It is allowed only from `Available` when no open loan or maintenance record exists; reactivation sets a `Retired` asset to `Available`. Both operations change only `status` and preserve history. Retirement is distinct from soft deletion.
-4. Use `transaction.atomic()` and row locks (`select_for_update()`) for checkout, return, maintenance, retirement, and reactivation to guard concurrent requests. Also retain database unique constraints.
+4. Archive only an `Available` or `Retired` asset with no open loan or maintenance record. Archive changes only `Asset.is_deleted`; it must preserve status, identifiers, certification requirements, and related history. An archived asset cannot be checked out, retired, reactivated, or placed into maintenance.
+5. Restore the same asset by clearing `is_deleted`; do not change its status or create a replacement. A Retired asset remains Retired. Do not restore an asset while its equipment type or category is archived. Existing loans, damage records, maintenance records, and certification requirements remain attached to the asset.
+6. Use `transaction.atomic()` and row locks (`select_for_update()`) for checkout, return, maintenance, retirement, reactivation, archive, and restore to guard concurrent requests. Also retain database unique constraints.
 
 ### Naming, deletion, and restoration
 

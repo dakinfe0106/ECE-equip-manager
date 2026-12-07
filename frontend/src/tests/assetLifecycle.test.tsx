@@ -17,6 +17,7 @@ function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
     serial_number: '',
     acquisition_date: '2022-09-01',
     status: 'Available',
+    is_deleted: false,
     equipment_type: {
       type_id: 3,
       name: 'Oscilloscope',
@@ -107,8 +108,46 @@ describe('asset retirement and reactivation', () => {
     )
   })
 
+  it('confirms archiving and preserves the operational status', async () => {
+    const archived = makeAsset({ is_deleted: true, status: 'Retired' })
+    const archive = vi.spyOn(assetsApi, 'archiveAsset').mockResolvedValue(archived)
+    const { user, onAssetUpdated } = renderDetails(makeAsset({ status: 'Retired' }))
+
+    await user.click(screen.getByRole('button', { name: 'Archive Asset' }))
+    const confirmation = screen.getByRole('alertdialog', { name: 'Archive this asset?' })
+    expect(archive).not.toHaveBeenCalled()
+    await user.click(within(confirmation).getByRole('button', { name: 'Confirm archive' }))
+
+    expect(archive).toHaveBeenCalledWith(1)
+    expect(onAssetUpdated).toHaveBeenCalledWith(archived)
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'EMS-000001 was archived.',
+    )
+  })
+
+  it('confirms restoration and retains a retired asset status', async () => {
+    const restored = makeAsset({ is_deleted: false, status: 'Retired' })
+    const restore = vi.spyOn(assetsApi, 'restoreAsset').mockResolvedValue(restored)
+    const { user, onAssetUpdated } = renderDetails(
+      makeAsset({ is_deleted: true, status: 'Retired' }),
+    )
+
+    expect(screen.getAllByText('Archived').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Retired').length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: 'Restore Asset' }))
+    const confirmation = screen.getByRole('alertdialog', { name: 'Restore this asset?' })
+    await user.click(within(confirmation).getByRole('button', { name: 'Confirm restore' }))
+
+    expect(restore).toHaveBeenCalledWith(1)
+    expect(onAssetUpdated).toHaveBeenCalledWith(restored)
+    expect(restored.status).toBe('Retired')
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'EMS-000001 was restored.',
+    )
+  })
+
   it.each(['On_Loan', 'Under_Maintenance'] as const)(
-    'disables retirement when the asset is %s',
+    'disables retirement and archiving when the asset is %s',
     (status) => {
       renderDetails(makeAsset({ status }))
 
@@ -116,10 +155,63 @@ describe('asset retirement and reactivation', () => {
         screen.getByRole<HTMLButtonElement>('button', { name: 'Retire Asset' }).disabled,
       ).toBe(true)
       expect(
-        screen.queryByText("Assets on loan or under maintenance can't be retired."),
-      ).not.toBeNull()
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Archive Asset' }).disabled,
+      ).toBe(true)
+      expect(screen.getByText(
+        'Return the asset or complete its maintenance before retiring or archiving it.',
+      )).toBeTruthy()
     },
   )
+
+  it('shows the server error when restoration is blocked by an archived parent', async () => {
+    vi.spyOn(assetsApi, 'restoreAsset').mockRejectedValue(
+      new AssetLookupError(400, 'Restore the equipment type before restoring this asset.'),
+    )
+    const { user } = renderDetails(makeAsset({ is_deleted: true, status: 'Retired' }))
+
+    await user.click(screen.getByRole('button', { name: 'Restore Asset' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm restore' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Restore the equipment type before restoring this asset.',
+    )
+  })
+
+  it('disables restoration and explains an archived equipment type', () => {
+    const asset = makeAsset({
+      is_deleted: true,
+      equipment_type: {
+        ...makeAsset().equipment_type,
+        is_deleted: true,
+      },
+    })
+    renderDetails(asset)
+
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Restore Asset' }).disabled,
+    ).toBe(true)
+    expect(
+      screen.getByText('Restore the equipment type before restoring this asset.'),
+    ).toBeTruthy()
+  })
+
+  it('explains that an archived category must be restored before its asset', () => {
+    const equipmentType = makeAsset().equipment_type
+    renderDetails(makeAsset({
+      is_deleted: true,
+      equipment_type: {
+        ...equipmentType,
+        category: { ...equipmentType.category, is_deleted: true },
+      },
+    }))
+
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Restore Asset' }).disabled,
+    ).toBe(true)
+    expect(
+      screen.getByText('Restore the category before restoring this asset.'),
+    ).toBeTruthy()
+  })
 
   it('shows the server error when retirement fails', async () => {
     vi.spyOn(assetsApi, 'retireAsset').mockRejectedValue(
@@ -141,6 +233,7 @@ describe('asset retirement and reactivation', () => {
 
     expect(screen.queryByRole('button', { name: 'Retire Asset' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reactivate Asset' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Archive Asset' })).toBeNull()
   })
 
   it('disables retirement while an edit is being saved', async () => {

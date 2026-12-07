@@ -172,14 +172,17 @@ def test_asset_list_returns_assets_with_type_and_category_details(
             "serial_number": "",
             "acquisition_date": "2024-03-15",
             "status": "Available",
+            "is_deleted": False,
             "equipment_type": {
                 "type_id": asset_record.type.type_id,
                 "name": "Power tools",
                 "description": "Portable power tools",
+                "is_deleted": False,
                 "required_certifications": [],
                 "category": {
                     "category_id": asset_record.type.category.category_id,
                     "name": "Tools",
+                    "is_deleted": False,
                 },
             },
         },

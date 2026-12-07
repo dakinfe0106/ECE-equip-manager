@@ -16,7 +16,7 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 
 ## 1. Current state
 
-- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. Technicians and Administrators can retire an Available asset with no open loan or maintenance record and reactivate a Retired asset through dedicated, transactional endpoints; these operations preserve history and require no schema change. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
+- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. Technicians and Administrators can retire/reactivate assets and archive/restore assets through dedicated transactional endpoints; archive/restore changes only `is_deleted`, preserves operational status and history, and rejects assets with open loans or maintenance. Asset listing supports the Include Archived filter; restore is blocked while its equipment type or category is archived. These operations require no schema change. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
 - `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/` returns active open-loan counts plus backend-calculated standing and provisional eligibility; a currently authorized borrower with no overdue open loans and fewer than three unresolved reviewed damage incidents is `eligible`, while missing authorization, overdue loans, or a damage restriction is `ineligible`. `unavailable` is reserved for unknown required borrower inputs when no known restriction already makes the borrower ineligible. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. The API exposes an effective `display_name`, imported username when available, `is_manual_enrollment`, the separate legacy negligent-damage boolean, eligibility, standing, open-loan count, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates `display_name`; legacy `first_name`/`last_name` payloads remain supported. `POST` and `PATCH` also accept `certification_ids`; on `PATCH` the list replaces the borrower's certifications, an empty list removes them all, and omitting it leaves them unchanged. Duplicate or unknown IDs return 400. The detail response lists the borrower's `certifications` as `{certification_id, name}`. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Resolution records the authenticated staff member server-side; the API keeps `resolved_by` as the username and adds read-only `resolved_by_display_name`, using the full name when available and username otherwise. `POST /api/borrowers/annual-import/` validates and atomically reconciles the current annual authorization list; see [database.md](database.md#import-reporting-retention). The annual-list upload is available from the Import Records tab on `/import-export`, alongside the equipment spreadsheet import. Inventory and lending exports remain available on the Export Records tab. Checkout enforces current-list authorization plus existing overdue-loan and damage-based restrictions. Certification expiry rules remain pending client input; provisional `eligible` status does not verify required equipment certifications. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail/update/completion endpoints and an active-technician lookup; creating and completing records update asset status transactionally.
 - `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
@@ -262,7 +262,7 @@ Each app uses only the files it needs:
 | --- | --- |
 | `models.py` | Fields, `TextChoices`, `Meta.constraints`, simple model properties. No multi-step workflows. |
 | `serializers.py` | Input validation and output shape for the API. |
-| `services.py` | Business operations that change several rows or must lock rows: checkout, return, starting and completing maintenance, retirement, reactivation, imports, and damage-flag record/edit/resolve operations. |
+| `services.py` | Business operations that change several rows or must lock rows: checkout, return, starting and completing maintenance, retirement, reactivation, asset archive/restore, imports, and damage-flag record/edit/resolve operations. |
 | `views.py` | HTTP layer only: permissions, parse input with a serializer, call the ORM or a service, return a response. |
 | `permissions.py` | DRF permission classes for the app. |
 | `urls.py` | Explicit `path()` entries for the app's resources. |
@@ -453,6 +453,19 @@ _Proposed_ implementation:
 
 Loans and maintenance records are history. They have no `DELETE` endpoint.
 
+Asset archive and restore are implemented as `POST /api/assets/<asset_id>/archive/`
+and `POST /api/assets/<asset_id>/restore/`, not as physical deletion or the generic
+proposed `DELETE` shape. Technicians and Administrators may archive an Available
+or Retired asset only when it has no open loan or maintenance record. Both actions
+use a transaction and lock the asset row. Archive changes only `is_deleted`;
+restore clears that flag only, preserves the prior operational status, and rejects
+the request until the equipment type and category are active. The normal asset
+list excludes deleted assets and assets under deleted parents. `deleted=all`
+includes archived assets (including ones under archived parents) so users can
+inspect them and see why restoration is unavailable; `deleted=true` lists archived
+assets only. Asset representations expose the archive state of the asset and its
+equipment type/category.
+
 ## 6. Authentication endpoints
 
 Implemented in `users/views.py`, `users/serializers.py`, and `users/urls.py`. Responses are not cacheable.
@@ -530,7 +543,7 @@ Each endpoint needs tests for:
        Loan.objects.create(...)
    ```
 
-8. For checkout, return, maintenance, retirement, and reactivation: concurrent requests cannot both succeed, as `database.md` section 6 requires. Use `@pytest.mark.django_db(transaction=True)` and run two requests in separate threads, each with its own connection, then check that exactly one succeeded.
+8. For checkout, return, maintenance, retirement, reactivation, archive, and restore: concurrent state changes must use row locks and transactions as `database.md` section 6 requires. Use `@pytest.mark.django_db(transaction=True)` for concurrency regressions that need independent requests and connections.
 
 ## 9. Pending decisions
 

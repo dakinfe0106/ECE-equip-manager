@@ -14,6 +14,7 @@ function makeAsset(
     serial_number: '',
     acquisition_date: null,
     status: 'Available',
+    is_deleted: false,
     equipment_type: {
       type_id: type.id,
       name: type.name,

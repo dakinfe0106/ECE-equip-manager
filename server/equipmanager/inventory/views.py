@@ -31,7 +31,13 @@ from .serializers import (
     EquipmentTypeLookupSerializer,
     EquipmentTypeSerializer,
 )
-from .services import AssetLifecycleRuleError, reactivate_asset, retire_asset
+from .services import (
+    AssetLifecycleRuleError,
+    archive_asset,
+    reactivate_asset,
+    restore_asset,
+    retire_asset,
+)
 
 
 class AssetPagination(PageNumberPagination):
@@ -260,16 +266,33 @@ class AssetListCreateAPIView(generics.ListCreateAPIView):
     permission_classes = (InventoryRolePermissions,)
 
     def get_queryset(self):
-        assets = (
-            Asset.objects.filter(
+        deleted = self.request.query_params.get("deleted", "false").lower()
+        if deleted not in DELETED_FILTER_VALUES:
+            raise ValidationError(
+                {"deleted": ['Must be one of: "false", "true", "all".']}
+            )
+
+        assets = Asset.objects.select_related("type__category").prefetch_related(
+            "type__certifications"
+        )
+        if deleted == "false":
+            assets = assets.filter(
                 is_deleted=False,
                 type__is_deleted=False,
                 type__category__is_deleted=False,
             )
-            .select_related("type__category")
-            .prefetch_related("type__certifications")
-            .order_by("asset_id")
-        )
+        elif deleted == "true":
+            assets = assets.filter(is_deleted=True)
+        else:
+            assets = assets.filter(
+                Q(is_deleted=True)
+                | Q(
+                    is_deleted=False,
+                    type__is_deleted=False,
+                    type__category__is_deleted=False,
+                )
+            )
+        assets = assets.order_by("asset_id")
 
         search = self.request.query_params.get("search", "").strip()
         if search:
@@ -342,9 +365,12 @@ class AssetListCreateAPIView(generics.ListCreateAPIView):
 class AssetDetail(generics.RetrieveUpdateAPIView):
     queryset = (
         Asset.objects.filter(
-            is_deleted=False,
-            type__is_deleted=False,
-            type__category__is_deleted=False,
+            Q(is_deleted=True)
+            | Q(
+                is_deleted=False,
+                type__is_deleted=False,
+                type__category__is_deleted=False,
+            )
         )
         .select_related("type__category")
     )
@@ -369,7 +395,7 @@ class AssetDetail(generics.RetrieveUpdateAPIView):
 
 
 class AssetLifecycleAction(APIView):
-    """POST-only status change handled by an inventory service (#131)."""
+    """POST-only asset lifecycle action handled by an inventory service."""
 
     permission_classes = (InventoryRolePermissions,)
     queryset = Asset.objects.all()
@@ -393,6 +419,14 @@ class AssetRetire(AssetLifecycleAction):
 
 class AssetReactivate(AssetLifecycleAction):
     service = reactivate_asset
+
+
+class AssetArchive(AssetLifecycleAction):
+    service = archive_asset
+
+
+class AssetRestore(AssetLifecycleAction):
+    service = restore_asset
 
 
 

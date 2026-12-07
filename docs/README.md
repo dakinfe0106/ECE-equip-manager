@@ -498,7 +498,7 @@ All endpoints live under `/api/` and end with a trailing slash.
 | POST | `/api/equipment-types/` | Technician or Administrator. Creates an equipment type from `{name, category_id}` (optional `description`) in an active category. The name must not match the name key of another type in its category, including archived types; a match returns `400` naming the existing type. |
 | GET | `/api/equipment-types/<id>/certifications/` | Authenticated. Returns the equipment type and its `required_certifications`. |
 | PUT | `/api/equipment-types/<id>/certifications/` | Technician or Administrator. Replaces required certifications with `{certification_ids: [...]}`; an empty list clears requirements. |
-| GET | `/api/assets/` | Authenticated, paginated active assets; supports case-insensitive `search` across Asset ID and name, plus `category_id`, `equipment_type_id`, and stored-value `status` filters together. `/api/assets/lookup/` is an alias. The older `asset_identifier` parameter still works but matches the Asset ID only. |
+| GET | `/api/assets/` | Authenticated, paginated active assets by default; supports case-insensitive `search` across Asset ID and name, `category_id`, `equipment_type_id`, and stored-value `status` filters, plus `deleted=all` for Include Archived or `deleted=true` for archived-only results. Archived assets remain inspectable even when their type/category is archived; active assets under archived parents remain hidden. `/api/assets/lookup/` is an alias. The older `asset_identifier` parameter still works but matches the Asset ID only. |
 | GET | `/api/analytics/availability/` | Authenticated. Groups active assets by equipment type with counts for Available, On Loan, Under Maintenance, and Retired. Supports `category_id` and `equipment_type_id`; add `export=xlsx` to download the same filtered report as an Excel workbook. |
 | GET | `/api/analytics/years/` | Authenticated. Returns checkout years present in lending records plus the current configured year. |
 | GET | `/api/analytics/utilization/` | Authenticated. Reports per-asset loan count, total loan days, and average loan days, sorted by loan frequency. Supports `year`, `category_id`, and `equipment_type_id`; add `export=xlsx` for a filtered workbook. |
@@ -524,6 +524,8 @@ All endpoints live under `/api/` and end with a trailing slash.
 | PATCH | `/api/assets/<asset_id>/` | Authenticated asset edit; accepts `name`, `serial_number`, and `acquisition_date` only. |
 | POST | `/api/assets/<asset_id>/retire/` | Technician or Administrator. Retires an Available asset only when it has no open loan or maintenance record. |
 | POST | `/api/assets/<asset_id>/reactivate/` | Technician or Administrator. Reactivates a Retired asset to Available. |
+| POST | `/api/assets/<asset_id>/archive/` | Technician or Administrator. Soft-deletes an Available or Retired asset only when it has no open loan or maintenance record; preserves the existing status, IDs, certification requirements, and history. |
+| POST | `/api/assets/<asset_id>/restore/` | Technician or Administrator. Restores the same asset when its equipment type and category are active; clears only `is_deleted`, preserving its previous operational status and history. |
 | GET | `/api/maintenance-records/` | Technician or Administrator. Lists maintenance history; supports `status` (`all`, `in_progress`, `completed`), `maintenance_type`, `priority`, `asset_identifier`, and `asset_id` filters. |
 | POST | `/api/maintenance-records/` | Technician or Administrator. Creates an open maintenance record and sets the eligible asset to `Under_Maintenance` transactionally. |
 | GET | `/api/maintenance-records/<id>/` | Technician or Administrator. Returns a maintenance record, including completed history. |
@@ -535,7 +537,7 @@ All endpoints live under `/api/` and end with a trailing slash.
 | POST | `/api/technicians/<user_id>/deactivate/` | Active Technician only. Deactivates an account while preserving history; prevents deactivation of the last active Technician. |
 | POST | `/api/technicians/<user_id>/restore/` | Active Technician only. Restores an inactive Technician account without changing its credentials or history. |
 
-The general asset edit endpoint keeps `asset_identifier`, `equipment_type`, and `status` read-only. Status transitions must use their corresponding loan, maintenance, retirement, or reactivation workflow so related records and state changes remain consistent.
+The general asset edit endpoint keeps `asset_identifier`, `equipment_type`, and `status` read-only. Status transitions must use their corresponding loan, maintenance, retirement, or reactivation workflow so related records and state changes remain consistent. Archive and restore are separate soft-deletion workflows; they do not alter status or delete history.
 
 The asset creation form gets category and equipment-type choices from the API. For a local demo, populate the catalog with `python manage.py seed_fake_assets` after applying migrations. This creates synthetic demo records; it is not production inventory data.
 

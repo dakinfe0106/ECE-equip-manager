@@ -29,6 +29,7 @@ export default function AssetsPage() {
   const [optionsVersion, setOptionsVersion] = useState(0)
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false)
   const [createdAsset, setCreatedAsset] = useState<AssetRecord | null>(null)
+  const [lifecycleMessage, setLifecycleMessage] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null)
   const [view, setView] = useState<AssetView>('list')
   const list = useAssets()
@@ -67,6 +68,7 @@ export default function AssetsPage() {
   ) => {
     setSelectedAssetId(null)
     setCreatedAsset(null)
+    setLifecycleMessage('')
     if (nextView === 'list') {
       void list.loadAssets(page, search, selectedFilters)
     } else {
@@ -120,8 +122,32 @@ export default function AssetsPage() {
   }
 
   const replaceAsset = (updatedAsset: AssetRecord) => {
+    const archiveStateChanged =
+      selectedAsset !== undefined &&
+      selectedAsset.is_deleted !== updatedAsset.is_deleted
     list.replaceAsset(updatedAsset)
     all.replaceAsset(updatedAsset)
+
+    if (!archiveStateChanged) return
+
+    setLifecycleMessage(
+      updatedAsset.is_deleted
+        ? `Asset ${updatedAsset.asset_identifier} was archived.`
+        : `Asset ${updatedAsset.asset_identifier} was restored.`,
+    )
+
+    if (view === 'list') {
+      const visibleCount =
+        list.totalCount - Number(updatedAsset.is_deleted && !filters.includeArchived)
+      const lastPage = Math.max(1, Math.ceil(visibleCount / list.pageSize))
+      void list.loadAssets(
+        Math.min(list.currentPage, lastPage),
+        appliedSearch,
+        filters,
+      )
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
   }
 
   return (
@@ -141,7 +167,12 @@ export default function AssetsPage() {
       />
 
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden" label="Asset search results">
-        <AssetArchiveToggle />
+        <AssetArchiveToggle
+          checked={Boolean(filters.includeArchived)}
+          onChange={(includeArchived) =>
+            applyFilters({ ...filters, includeArchived })
+          }
+        />
         <AssetSearchToolbar
           assetIdentifier={assetIdentifier}
           isLoading={shown.isLoading}
@@ -173,6 +204,15 @@ export default function AssetsPage() {
           </div>
         )}
 
+        {lifecycleMessage && (
+          <p
+            className="mx-[17px] mt-[13px] mb-0 rounded-lg border border-success/20 bg-success-soft px-[11px] py-[9px] text-[11px] text-success"
+            role="status"
+          >
+            {lifecycleMessage}
+          </p>
+        )}
+
         {shown.errorMessage && (
           <AssetLoadError
             isLoading={shown.isLoading}
@@ -199,7 +239,9 @@ export default function AssetsPage() {
           errorMessage={shown.errorMessage}
           groups={groups}
           isLoading={shown.isLoading}
-          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId)}
+          hasActiveFilters={Boolean(
+            filters.categoryId || filters.equipmentTypeId || filters.includeArchived,
+          )}
           onSelectAsset={setSelectedAssetId}
           selectedAssetId={selectedAssetId}
         />

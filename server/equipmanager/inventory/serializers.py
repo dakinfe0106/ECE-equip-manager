@@ -26,6 +26,12 @@ class CategorySerializer(serializers.ModelSerializer):
         read_only_fields = ("category_id",)
 
 
+class AssetCategorySerializer(CategorySerializer):
+    class Meta(CategorySerializer.Meta):
+        fields = (*CategorySerializer.Meta.fields, "is_deleted")
+        read_only_fields = ("category_id", "is_deleted")
+
+
 class CertificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Certification
@@ -55,7 +61,7 @@ class EquipmentTypeSerializer(serializers.ModelSerializer):
 
 
 class AssetEquipmentTypeSerializer(serializers.ModelSerializer):
-    category = CategorySerializer(read_only=True)
+    category = AssetCategorySerializer(read_only=True)
     required_certifications = CertificationSerializer(
         many=True,
         source="certifications",
@@ -64,8 +70,15 @@ class AssetEquipmentTypeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EquipmentType
-        fields = ("type_id", "name", "description", "category", "required_certifications")
-        read_only_fields = ("type_id",)
+        fields = (
+            "type_id",
+            "name",
+            "description",
+            "is_deleted",
+            "category",
+            "required_certifications",
+        )
+        read_only_fields = ("type_id", "is_deleted")
 
 
 class EquipmentTypeLookupSerializer(EquipmentTypeSerializer):
@@ -87,9 +100,16 @@ class AssetSerializer(serializers.ModelSerializer):
             "serial_number",
             "acquisition_date",
             "status",
+            "is_deleted",
             "equipment_type",
         )
-        read_only_fields = ("asset_id", "asset_identifier", "equipment_type", "status")
+        read_only_fields = (
+            "asset_id",
+            "asset_identifier",
+            "equipment_type",
+            "status",
+            "is_deleted",
+        )
 
 
 class CategorySummarySerializer(CategorySerializer):

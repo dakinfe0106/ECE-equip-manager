@@ -30,6 +30,7 @@ function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
     serial_number: '',
     acquisition_date: '2022-09-01',
     status: 'On_Loan',
+    is_deleted: false,
     equipment_type: {
       type_id: 3,
       name: 'Oscilloscope',

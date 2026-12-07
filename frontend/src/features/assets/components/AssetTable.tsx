@@ -1,5 +1,6 @@
 import type { AssetRecord } from '../api'
 import type { AssetGroup } from '../groupAssets'
+import Badge from '../../../components/ui/Badge'
 import AssetStatusBadge from './AssetStatusBadge'
 
 const headerClassName =
@@ -62,7 +63,14 @@ export default function AssetTable({
       <td className={cellClassName}>{asset.equipment_type.category.name}</td>
       <td className={cellClassName}>{asset.equipment_type.name}</td>
       <td className={cellClassName}>
-        <AssetStatusBadge status={asset.status} />
+        {asset.is_deleted ? (
+          <div className="flex items-center gap-1">
+            <Badge tone="neutral">Archived</Badge>
+            <AssetStatusBadge status={asset.status} />
+          </div>
+        ) : (
+          <AssetStatusBadge status={asset.status} />
+        )}
       </td>
     </tr>
   )
