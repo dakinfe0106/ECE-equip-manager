@@ -53,5 +53,11 @@ urlpatterns = [
         views.AssetDetail.as_view(),
         name="asset-detail",
     ),
+    path("assets/<int:pk>/retire/", views.AssetRetire.as_view(), name="asset-retire"),
+    path(
+        "assets/<int:pk>/reactivate/",
+        views.AssetReactivate.as_view(),
+        name="asset-reactivate",
+    ),
     path("assets/lookup/", views.AssetListCreateAPIView.as_view(), name="asset-lookup"),
 ]

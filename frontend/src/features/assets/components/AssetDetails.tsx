@@ -9,6 +9,8 @@ import {
 
 import {
   AssetLookupError,
+  reactivateAsset,
+  retireAsset,
   updateAsset,
   type AssetRecord,
   type AssetUpdate,
@@ -31,9 +33,32 @@ const statusClassNames: Record<AssetRecord['status'], string> = {
   Retired: 'bg-[#e8ebf0] text-[#5b6574]',
 }
 
-function getErrorMessage(error: unknown): string {
+type LifecycleAction = 'retire' | 'reactivate'
+
+const lifecycleCopy: Record<
+  LifecycleAction,
+  { title: string; body: string; confirm: string; fallbackError: string }
+> = {
+  retire: {
+    title: 'Retire this asset?',
+    body: "It won't be available for checkout. Its lending and maintenance history is kept.",
+    confirm: 'Confirm retire',
+    fallbackError: 'Could not retire this asset.',
+  },
+  reactivate: {
+    title: 'Reactivate this asset?',
+    body: 'It will become Available for checkout.',
+    confirm: 'Confirm reactivate',
+    fallbackError: 'Could not reactivate this asset.',
+  },
+}
+
+function getErrorMessage(
+  error: unknown,
+  permissionMessage = 'Your account does not have permission to edit this asset.',
+): string {
   if (error instanceof AssetLookupError && error.status === 403) {
-    return 'Your account does not have permission to edit this asset.'
+    return permissionMessage
   }
 
   return error instanceof Error
@@ -60,6 +85,22 @@ export default function AssetDetails({
   const [statusMessage, setStatusMessage] = useState('')
   const [validationError, setValidationError] = useState('')
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false)
+  const [pendingLifecycle, setPendingLifecycle] =
+    useState<LifecycleAction | null>(null)
+  const [isChangingStatus, setIsChangingStatus] = useState(false)
+  const [lifecycleError, setLifecycleError] = useState('')
+  const lifecycleTriggerRef = useRef<HTMLButtonElement>(null)
+  const lifecycleCancelRef = useRef<HTMLButtonElement>(null)
+  const restoreLifecycleFocus = useRef(false)
+
+  useEffect(() => {
+    if (pendingLifecycle) {
+      lifecycleCancelRef.current?.focus()
+    } else if (!isChangingStatus && restoreLifecycleFocus.current) {
+      restoreLifecycleFocus.current = false
+      lifecycleTriggerRef.current?.focus()
+    }
+  }, [pendingLifecycle, isChangingStatus])
 
   const [draft, setDraft] = useState<AssetUpdate>({
     name: asset.name,
@@ -103,7 +144,7 @@ export default function AssetDetails({
   }
 
   const handleAttemptClose = () => {
-    if (isSaving) return
+    if (isSaving || isChangingStatus) return
 
     if (isEditing && isDirty) {
       setShowUnsavedWarning(true)
@@ -198,12 +239,60 @@ export default function AssetDetails({
     }
   }
 
+  const lifecycleAction: LifecycleAction =
+    asset.status === 'Retired' ? 'reactivate' : 'retire'
+  const canRetire = asset.status === 'Available'
+
+  const requestLifecycleChange = () => {
+    setLifecycleError('')
+    setStatusMessage('')
+    setPendingLifecycle(lifecycleAction)
+  }
+
+  const cancelLifecycleChange = () => {
+    restoreLifecycleFocus.current = true
+    setPendingLifecycle(null)
+  }
+
+  const confirmLifecycleChange = async () => {
+    if (!pendingLifecycle) return
+    const action = pendingLifecycle
+    setIsChangingStatus(true)
+    setLifecycleError('')
+
+    try {
+      const updatedAsset =
+        action === 'retire'
+          ? await retireAsset(asset.asset_id)
+          : await reactivateAsset(asset.asset_id)
+      onAssetUpdated(updatedAsset)
+      setStatusMessage(
+        action === 'retire'
+          ? `${updatedAsset.asset_identifier} was retired.`
+          : `${updatedAsset.asset_identifier} was reactivated and is now Available.`,
+      )
+    } catch (error) {
+      setLifecycleError(
+        error instanceof Error
+          ? getErrorMessage(
+              error,
+              "Your account does not have permission to change this asset's status.",
+            )
+          : lifecycleCopy[action].fallbackError,
+      )
+    } finally {
+      restoreLifecycleFocus.current = true
+      setPendingLifecycle(null)
+      setIsChangingStatus(false)
+    }
+  }
+
   const closeButton = (
     <button
       className="rounded-[5px] border border-[#dce3ed] bg-white px-[10px] py-[6px] text-[10px] text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px]"
       type="button"
       onClick={handleAttemptClose}
-      disabled={isSaving}
+      disabled={isSaving || isChangingStatus}
       aria-label="Close asset details"
     >
       ×
@@ -402,7 +491,7 @@ export default function AssetDetails({
             <button
               className="rounded-[5px] border border-[#dce3ed] bg-white px-[10px] py-[6px] text-[10px] text-[#59677a] disabled:cursor-wait disabled:opacity-70"
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || isChangingStatus}
               onClick={handleAttemptClose}
             >
               Cancel
@@ -411,7 +500,7 @@ export default function AssetDetails({
             <button
               className="rounded-[5px] border border-[#2672e8] bg-[#2672e8] px-[10px] py-[6px] text-[10px] text-white disabled:cursor-wait disabled:opacity-70"
               type="submit"
-              disabled={isSaving || !isDirty}
+              disabled={isSaving || isChangingStatus || !isDirty}
             >
               {isSaving ? 'Saving...' : 'Save Changes'}
             </button>
@@ -565,9 +654,65 @@ export default function AssetDetails({
             Lifecycle safeguards
           </h4>
           <p className="text-[10px] text-gray-600">
-            Asset lifecycle actions will be available in a future sprint.
+            Retired assets stay in inventory and history but can't be checked out. Reactivating makes them Available.
           </p>
+          {canEdit && lifecycleAction === 'retire' && !canRetire && (
+            <p className="mt-1 text-[10px] text-gray-600">
+              Assets on loan or under maintenance can't be retired.
+            </p>
+          )}
         </div>
+
+        {pendingLifecycle && (
+          <section
+            className="mb-4 rounded-[7px] border border-[#f0c978] bg-[#fff9eb] p-4"
+            role="alertdialog"
+            aria-labelledby="lifecycle-confirm-title"
+            aria-describedby="lifecycle-confirm-description"
+          >
+            <h3
+              id="lifecycle-confirm-title"
+              className="mb-1 text-[12px] font-bold text-[#805500]"
+            >
+              {lifecycleCopy[pendingLifecycle].title}
+            </h3>
+            <p
+              id="lifecycle-confirm-description"
+              className="mb-3 text-[11px] text-[#805500]"
+            >
+              {lifecycleCopy[pendingLifecycle].body}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                ref={lifecycleCancelRef}
+                onClick={cancelLifecycleChange}
+                disabled={isChangingStatus}
+                className="rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[10px] font-semibold text-[#59677a] disabled:cursor-wait disabled:opacity-70"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmLifecycleChange}
+                disabled={isChangingStatus}
+                className="rounded-[5px] bg-[#b42332] px-3 py-2 text-[10px] font-semibold text-white disabled:cursor-wait disabled:opacity-70"
+              >
+                {isChangingStatus
+                  ? 'Saving...'
+                  : lifecycleCopy[pendingLifecycle].confirm}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {lifecycleError && (
+          <div className="mb-4 rounded-[5px] border border-red-200 bg-red-50 p-3">
+            <p className="text-[10px] font-medium text-red-600" role="alert">
+              {lifecycleError}
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <button
@@ -600,6 +745,23 @@ export default function AssetDetails({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canEdit && (
+              <button
+                className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+                type="button"
+                ref={lifecycleTriggerRef}
+                onClick={requestLifecycleChange}
+                disabled={
+                  isSaving ||
+                  isChangingStatus ||
+                  pendingLifecycle !== null ||
+                  (lifecycleAction === 'retire' && !canRetire)
+                }
+              >
+                {lifecycleAction === 'retire' ? 'Retire Asset' : 'Reactivate Asset'}
+              </button>
+            )}
+
             <button
               className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
               type="button"

@@ -522,6 +522,8 @@ All endpoints live under `/api/` and end with a trailing slash.
 | GET | `/api/assets/export/` | Technician or Administrator. Downloads active inventory, including Retired assets, as an Excel workbook; see [Record exports](Backend.md#record-exports). |
 | GET | `/api/assets/<asset_id>/` | Authenticated. Returns one asset. |
 | PATCH | `/api/assets/<asset_id>/` | Authenticated asset edit; accepts `name`, `serial_number`, and `acquisition_date` only. |
+| POST | `/api/assets/<asset_id>/retire/` | Technician or Administrator. Retires an Available asset only when it has no open loan or maintenance record. |
+| POST | `/api/assets/<asset_id>/reactivate/` | Technician or Administrator. Reactivates a Retired asset to Available. |
 | GET | `/api/maintenance-records/` | Technician or Administrator. Lists maintenance history; supports `status` (`all`, `in_progress`, `completed`), `maintenance_type`, `priority`, `asset_identifier`, and `asset_id` filters. |
 | POST | `/api/maintenance-records/` | Technician or Administrator. Creates an open maintenance record and sets the eligible asset to `Under_Maintenance` transactionally. |
 | GET | `/api/maintenance-records/<id>/` | Technician or Administrator. Returns a maintenance record, including completed history. |
