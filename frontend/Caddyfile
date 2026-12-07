@@ -1,0 +1,67 @@
+# Railway serves the built frontend with Caddy (see docs/README.md, "Deployment
+# (Railway)"). This file replaces Railpack's default Caddyfile so that API calls
+# go through the frontend's own domain. The browser then treats the login and
+# CSRF cookies as first-party, and browsers that block third-party cookies
+# (such as Safari) can still log in.
+#
+# Based on Railpack's default:
+# https://github.com/railwayapp/railpack/blob/main/core/providers/node/Caddyfile.template
+#
+# Requires the BACKEND_URL variable, for example
+# https://backend-production-xxxx.up.railway.app (no trailing slash, no /api).
+
+# global options
+{
+	admin off
+	persist_config off
+	auto_https off
+
+	log {
+		format json
+	}
+
+	servers {
+		trusted_proxies static private_ranges 100.0.0.0/8 # trust railway's proxy
+	}
+}
+
+# site block, listens on the $PORT environment variable, assigned by Railway
+:{$PORT:80} {
+	log {
+		format json
+	}
+
+	respond /health 200
+
+	header {
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	encode {
+		gzip
+		zstd
+	}
+
+	# Forward API calls to the Django backend, keeping the /api prefix.
+	handle /api/* {
+		reverse_proxy {$BACKEND_URL} {
+			# The backend's own domain, so Django's ALLOWED_HOSTS stays the same
+			header_up Host {upstream_hostport}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	# Serve the built React app; unknown paths fall back to index.html so
+	# React Router can handle them.
+	handle {
+		root * /app/dist
+
+		try_files {path} {path}.html {path}/index.html /index.html
+
+		file_server {
+			hide .git
+			hide .env*
+		}
+	}
+}

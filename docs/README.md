@@ -826,7 +826,7 @@ Railway builds each service with Railpack from a subfolder:
 | Backend | `/server/equipmanager` | `/server/**` |
 | Frontend | `/frontend` | `/frontend/**` |
 
-Railpack detects Django from `requirements.txt` and `manage.py` and serves it with `gunicorn`. If the service does not start, set the start command to `gunicorn equipmanager.wsgi --bind 0.0.0.0:$PORT`. Railpack builds the frontend with `npm run build` and serves `dist/` as a single-page app.
+Railpack detects Django from `requirements.txt` and `manage.py` and serves it with `gunicorn`. If the service does not start, set the start command to `gunicorn equipmanager.wsgi --bind 0.0.0.0:$PORT`. Railpack builds the frontend with `npm run build` and serves `dist/` with Caddy, using `frontend/Caddyfile` in place of Railpack's default. That file serves the single-page app and forwards `/api/*` requests to the backend.
 
 Generate a domain for each service first (**Settings → Networking**); the variables below refer to both domains.
 
@@ -846,11 +846,14 @@ Frontend variables:
 
 | Variable | Value |
 | --- | --- |
-| `VITE_API_URL` | `https://` plus the backend hostname, followed by `/api` |
+| `VITE_API_URL` | `/api` |
+| `BACKEND_URL` | `https://` plus the backend hostname, without `/api` or a trailing slash |
 
 `VITE_API_URL` is built into the frontend, so redeploy the frontend after changing it.
 
-`DJANGO_HTTPS_DEPLOYMENT=True` trusts Railway's `X-Forwarded-Proto` header and marks the session and CSRF cookies `Secure` and `SameSite=None`. Browsers treat each `*.up.railway.app` domain as a separate site, so session login across the two services needs these cookie settings. Leave it `False` for local HTTP development.
+Browsers treat each `*.up.railway.app` domain as a separate site and many block cookies from another site (Safari by default, and Chrome in Incognito). The frontend therefore calls the API on its own domain, and Caddy forwards those requests to the backend, so the session and CSRF cookies are first-party. To call the backend directly instead, set `VITE_API_URL` to `https://` plus the backend hostname followed by `/api`; login then fails in browsers that block third-party cookies.
+
+`DJANGO_HTTPS_DEPLOYMENT=True` trusts Railway's `X-Forwarded-Proto` header and marks the session and CSRF cookies `Secure` and `SameSite=None`. Leave it `False` for local HTTP development.
 
 The deployment owner applies migrations to the deployment database (see [docs/Architecture.md](Architecture.md)), for example with `python manage.py migrate` from a shell on the backend service (`railway ssh`). A new database also needs a first account: run `python manage.py createsuperuser` there. `railway run` executes on your own machine and cannot reach Railway's private database host.
 
