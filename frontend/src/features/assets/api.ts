@@ -242,6 +242,16 @@ export async function fetchAssets(
   return response.json()
 }
 
+export async function fetchAsset(assetId: number): Promise<AssetRecord> {
+  const response = await sessionFetch(`${apiBaseUrl}/assets/${assetId}/`, {
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    throw await responseError(response, 'Asset lookup')
+  }
+  return response.json()
+}
+
 // Grouped views need every matching asset, but the list API returns one page at a time.
 export async function fetchAllAssets(
   search = '',

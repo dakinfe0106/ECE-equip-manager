@@ -199,7 +199,7 @@ export default function AssetsPage() {
           errorMessage={shown.errorMessage}
           groups={groups}
           isLoading={shown.isLoading}
-          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId)}
+          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId || filters.status)}
           onSelectAsset={setSelectedAssetId}
           selectedAssetId={selectedAssetId}
         />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { AssetFilters, CategoryOption, EquipmentTypeOption } from '../api'
+import { assetStatusLabels, type AssetFilters, type AssetStatus, type CategoryOption, type EquipmentTypeOption } from '../api'
 
 interface AssetSearchToolbarProps {
   assetIdentifier: string
@@ -35,15 +35,18 @@ export default function AssetSearchToolbar({
   const filterTriggerRef = useRef<HTMLButtonElement>(null)
   const [categoryId, setCategoryId] = useState('')
   const [equipmentTypeId, setEquipmentTypeId] = useState('')
+  const [status, setStatus] = useState<AssetStatus | ''>('')
   const selectedCategoryId = categoryId ? Number(categoryId) : null
   const availableTypes = selectedCategoryId
     ? equipmentTypes.filter((type) => type.category_id === selectedCategoryId)
     : equipmentTypes
-  const activeFilterCount = Number(Boolean(filters.categoryId)) + Number(Boolean(filters.equipmentTypeId))
+  const activeFilterCount =
+    Number(Boolean(filters.categoryId)) + Number(Boolean(filters.equipmentTypeId)) + Number(Boolean(filters.status))
 
   function openFilters() {
     setCategoryId(filters.categoryId?.toString() ?? '')
     setEquipmentTypeId(filters.equipmentTypeId?.toString() ?? '')
+    setStatus(filters.status ?? '')
     setIsFilterOpen(true)
   }
 
@@ -73,6 +76,7 @@ export default function AssetSearchToolbar({
   function resetFilters() {
     setCategoryId('')
     setEquipmentTypeId('')
+    setStatus('')
     onResetFilters()
     setIsFilterOpen(false)
   }
@@ -166,7 +170,7 @@ export default function AssetSearchToolbar({
                 ))}
               </select>
             </label>
-            <label className="mb-4 flex flex-col gap-1 text-xs font-medium text-body">
+            <label className="mb-3 flex flex-col gap-1 text-xs font-medium text-body">
               Equipment type
               <select
                 className="min-h-9 rounded-md border border-input bg-white px-2 text-xs"
@@ -176,6 +180,19 @@ export default function AssetSearchToolbar({
                 <option value="">All equipment types</option>
                 {availableTypes.map((type) => (
                   <option key={type.type_id} value={type.type_id}>{type.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="mb-4 flex flex-col gap-1 text-xs font-medium text-body">
+              Status
+              <select
+                className="min-h-9 rounded-md border border-input bg-white px-2 text-xs"
+                value={status}
+                onChange={(event) => setStatus(event.target.value as AssetStatus | '')}
+              >
+                <option value="">All statuses</option>
+                {(Object.keys(assetStatusLabels) as AssetStatus[]).map((value) => (
+                  <option key={value} value={value}>{assetStatusLabels[value]}</option>
                 ))}
               </select>
             </label>
@@ -191,6 +208,7 @@ export default function AssetSearchToolbar({
                   onApplyFilters({
                     categoryId: categoryId ? Number(categoryId) : null,
                     equipmentTypeId: equipmentTypeId ? Number(equipmentTypeId) : null,
+                    status: status || undefined,
                   })
                   setIsFilterOpen(false)
                 }}

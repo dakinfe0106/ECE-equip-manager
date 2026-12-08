@@ -228,3 +228,41 @@ describe('Assets page retry', () => {
     expect(requested.at(-1)?.get('category_id')).toBe('1')
   })
 })
+
+describe('Assets page status filter', () => {
+  it('filters by status and counts it as an active filter', async () => {
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await screen.findByText('Page 1 of 2')
+
+    await user.click(screen.getByRole('button', { name: /Filters/ }))
+    await user.selectOptions(screen.getByLabelText('Status'), 'Retired')
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+
+    await waitFor(() => expect(requested.at(-1)?.get('status')).toBe('Retired'))
+    expect(screen.getByRole('button', { name: /Filters/ }).textContent).toContain('1')
+
+    await user.click(screen.getByRole('button', { name: /Filters/ }))
+    expect((screen.getByLabelText('Status') as HTMLSelectElement).value).toBe('Retired')
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+
+    await waitFor(() => expect(requested.at(-1)?.has('status')).toBe(false))
+    expect(screen.getByRole('button', { name: /Filters/ }).textContent).toContain('All')
+  })
+
+  it('lists every status in the filter', async () => {
+    const user = userEvent.setup()
+    renderAssetsPage()
+    await screen.findByText('Page 1 of 2')
+    await user.click(screen.getByRole('button', { name: /Filters/ }))
+
+    const options = Array.from((screen.getByLabelText('Status') as HTMLSelectElement).options)
+    expect(options.map((option) => [option.value, option.textContent])).toEqual([
+      ['', 'All statuses'],
+      ['Available', 'Available'],
+      ['On_Loan', 'On Loan'],
+      ['Under_Maintenance', 'Under Maintenance'],
+      ['Retired', 'Retired'],
+    ])
+  })
+})

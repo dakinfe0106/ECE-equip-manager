@@ -26,6 +26,8 @@ import BorrowerDamageWarningBadge from '../../borrowers/components/BorrowerDamag
 interface CheckoutModalProps {
   onClose: () => void
   onSuccess: (loan: LoanRecord) => void
+  // Selects this asset when the form opens, e.g. from Asset Details.
+  initialAssetId?: number
 }
 const fieldClassName =
   'mt-[6px] w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:ring-2 focus:ring-primary/15'
@@ -39,6 +41,7 @@ function getLocalToday(): string {
 export default function CheckoutModal({
   onClose,
   onSuccess,
+  initialAssetId,
 }: CheckoutModalProps) {
   const dialogRef = useRef<HTMLElement | null>(null)
   const borrowerPickerRef = useRef<HTMLDivElement | null>(null)
@@ -61,7 +64,7 @@ export default function CheckoutModal({
   const [overdueLoading, setOverdueLoading] = useState(true)
   const [overdueError, setOverdueError] = useState('')
   const [borrowerDetailsError, setBorrowerDetailsError] = useState('')
-  const [selectedAssetId, setSelectedAssetId] = useState('')
+  const [selectedAssetId, setSelectedAssetId] = useState(initialAssetId ? String(initialAssetId) : '')
   const [expectedReturnDate, setExpectedReturnDate] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
