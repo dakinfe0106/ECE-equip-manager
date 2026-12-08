@@ -1,19 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import Panel from '../components/ui/Panel'
 import BorrowerDetailsWorkflow from '../features/borrowers/components/BorrowerDetailsWorkflow'
 import BorrowerPagination from '../features/borrowers/components/BorrowerPagination'
 import BorrowerSearchToolbar from '../features/borrowers/components/BorrowerSearchToolbar'
 import BorrowerTable from '../features/borrowers/components/BorrowerTable'
 import AddBorrowerModal from '../features/borrowers/components/AddBorrowerModal'
-import { fetchAllAssets } from '../features/assets/api'
+import { fetchAllAssets, fetchCertifications, type CertificationOption } from '../features/assets/api'
 import {
   createBorrower,
   describeBorrowerDetailsError,
   fetchBorrowerDetails,
+  getBorrowerDisplayName,
   updateBorrower,
   type BorrowerCreateInput,
   type BorrowerDetailsRecord,
   type BorrowerRecord,
+  type BorrowerUpdateInput,
 } from '../features/borrowers/api'
 import {
   createDamageFlag,
@@ -22,16 +25,25 @@ import {
   updateDamageFlag,
 } from '../features/borrowers/damageFlagsApi'
 import useBorrowers from '../features/borrowers/hooks/useBorrowers'
-import type {
-  BorrowerDetailsLoadState,
-  BorrowerDetailsViewModel,
-  DamageFlagEquipmentOption,
-  DamageFlagUpdateInput,
+import {
+  EMPTY_BORROWER_FILTERS,
+  type BorrowerFilters,
+  type BorrowerDetailsLoadState,
+  type BorrowerDetailsViewModel,
+  type DamageFlagEquipmentOption,
+  type DamageFlagUpdateInput,
 } from '../features/borrowers/types'
 
 export default function BorrowersPage() {
+  const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
+  const [filters, setFilters] = useState<BorrowerFilters>(
+    EMPTY_BORROWER_FILTERS,
+  )
+  const [appliedFilters, setAppliedFilters] = useState<BorrowerFilters>(
+    EMPTY_BORROWER_FILTERS,
+  )
   const [currentPage, setCurrentPage] = useState(1)
   const [selectedBorrower, setSelectedBorrower] = useState<BorrowerRecord | null>(null)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
@@ -55,23 +67,14 @@ export default function BorrowersPage() {
     pageCount,
     pageSize,
     totalCount,
-  } = useBorrowers(currentPage, appliedSearch)
+    refresh: refreshBorrowers,
+  } = useBorrowers(currentPage, appliedSearch, appliedFilters)
 
-  const [addedBorrowers, setAddedBorrowers] = useState<BorrowerRecord[]>([])
-  const [updatedBorrowersById, setUpdatedBorrowersById] = useState<
-    Record<number, Partial<BorrowerRecord>>
-  >({})
-
-  const localBorrowers = [
-    ...addedBorrowers.filter(
-      (added) => !initialBorrowers.some((b) => b.borrower_id === added.borrower_id),
-    ),
-    ...initialBorrowers,
-  ].map((borrower) =>
-    updatedBorrowersById[borrower.borrower_id]
-      ? { ...borrower, ...updatedBorrowersById[borrower.borrower_id] }
-      : borrower,
-  )
+  const [certificationsResult, setCertificationsResult] = useState<{
+    options?: CertificationOption[]
+    error: string
+  }>()
+  const [certificationsRetry, setCertificationsRetry] = useState(0)
 
   useEffect(() => {
     if (!selectedBorrower) return
@@ -148,6 +151,28 @@ export default function BorrowersPage() {
     }
   }, [selectedBorrower, equipmentRetry])
 
+  useEffect(() => {
+    if (!selectedBorrower && !isAddModalOpen) return undefined
+
+    let active = true
+    fetchCertifications().then(
+      (options) => {
+        if (active) setCertificationsResult({ options, error: '' })
+      },
+      (error: unknown) => {
+        if (active) {
+          setCertificationsResult({
+            error: error instanceof Error ? error.message : 'Could not load certifications.',
+          })
+        }
+      },
+    )
+
+    return () => {
+      active = false
+    }
+  }, [selectedBorrower, isAddModalOpen, certificationsRetry])
+
   const currentEquipmentResult = selectedBorrower
     && equipmentResult?.borrowerId === selectedBorrower.borrower_id
     ? equipmentResult
@@ -169,51 +194,71 @@ export default function BorrowersPage() {
     event.preventDefault()
     setCurrentPage(1)
     setAppliedSearch(search.trim())
+    setAppliedFilters(filters)
   }
 
-  const clearSearch = () => {
-    setSearch('')
+  const applyBorrowerFilters = (nextFilters: BorrowerFilters) => {
+    setFilters(nextFilters)
+    setAppliedSearch(search.trim())
+    setAppliedFilters(nextFilters)
     setCurrentPage(1)
-    setAppliedSearch('')
+  }
+
+  const resetBorrowerFilters = () => {
+    setFilters(EMPTY_BORROWER_FILTERS)
+    setAppliedFilters(EMPTY_BORROWER_FILTERS)
+    setCurrentPage(1)
   }
 
   const borrowerDetails: BorrowerDetailsViewModel | null = selectedBorrower
     ? {
       borrower_id: currentDetailsRecord?.borrower_id ?? selectedBorrower.borrower_id,
-      borrower_name: [
-        currentDetailsRecord?.first_name ?? selectedBorrower.first_name,
-        currentDetailsRecord?.last_name ?? selectedBorrower.last_name,
-      ]
-        .filter(Boolean)
-        .join(' '),
+      eligibility_status:
+        currentDetailsRecord?.eligibility_status ?? selectedBorrower.eligibility_status,
+      standing: currentDetailsRecord?.standing ?? selectedBorrower.standing,
+      active_loans_count:
+        currentDetailsRecord?.active_loans_count ?? selectedBorrower.active_loans_count,
+      borrower_name: getBorrowerDisplayName(
+        currentDetailsRecord ?? selectedBorrower,
+      ),
       unb_id: currentDetailsRecord?.unb_id ?? selectedBorrower.unb_id,
       negligent_damage_flag: currentDetailsRecord?.negligent_damage_flag,
       unresolved_damage_flag_count: currentDetailsRecord?.unresolved_damage_flag_count,
       damage_warning_level: currentDetailsRecord?.damage_warning_level,
       damage_eligible: currentDetailsRecord?.damage_eligible,
       is_manual_enrollment: currentDetailsRecord?.is_manual_enrollment,
+      certifications: currentDetailsRecord?.certifications,
     }
     : null
 
   const handleCreateBorrower = async (data: BorrowerCreateInput) => {
-    const newRecord = await createBorrower(data)
-    setAddedBorrowers((prev) => [newRecord, ...prev])
+    await createBorrower(data)
+    setCurrentPage(1)
+    refreshBorrowers()
   }
 
-  const handleSaveBorrower = async (updatedData: { first_name: string }) => {
+  const handleSaveBorrower = async (updatedData: BorrowerUpdateInput) => {
     if (!selectedBorrower) return
     const updatedRecord = await updateBorrower(selectedBorrower.borrower_id, updatedData)
     setBorrowerDetailsRecord(updatedRecord)
     setSelectedBorrower({
       ...selectedBorrower,
-      first_name: updatedRecord.first_name,
+      display_name: updatedRecord.display_name,
     })
-    setUpdatedBorrowersById((prev) => ({
-      ...prev,
-      [selectedBorrower.borrower_id]: {
-        first_name: updatedRecord.first_name,
-      },
-    }))
+    refreshBorrowers()
+  }
+
+  const refreshBorrowerStatus = () => {
+    refreshBorrowers()
+    setDetailsRetry((retry) => retry + 1)
+  }
+
+  const viewBorrowingRecords = (borrowerId: number) => {
+    if (!selectedBorrower || selectedBorrower.borrower_id !== borrowerId) return
+    const query = new URLSearchParams({
+      borrower_unb_id: selectedBorrower.unb_id,
+    })
+    navigate(`/loans?${query.toString()}`)
   }
 
   return (
@@ -241,15 +286,22 @@ export default function BorrowersPage() {
               + Add Borrower
             </button>
           </div>
+          <p className="mt-2 mb-0 text-[11px] text-muted">
+            Eligibility is provisional. Certifications are not yet verified.
+          </p>
         </div>
 
-        <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden" label="Borrower search results">
+        <Panel className="flex min-h-0 flex-1 flex-col overflow-visible" label="Borrower search results">
           <BorrowerSearchToolbar
             isLoading={isLoading}
             onSearch={searchBorrowers}
             onSearchChange={setSearch}
-            onClear={clearSearch}
+            onApplyFilters={applyBorrowerFilters}
+            onResetFilters={resetBorrowerFilters}
             search={search}
+            filters={filters}
+            appliedFilters={appliedFilters}
+            onFiltersChange={setFilters}
           />
 
           {errorMessage && (
@@ -271,7 +323,11 @@ export default function BorrowersPage() {
 
           <BorrowerTable
             appliedSearch={appliedSearch}
-            borrowers={localBorrowers}
+            hasAppliedFilters={
+              Boolean(appliedSearch)
+              || Object.values(appliedFilters).some(Boolean)
+            }
+            borrowers={initialBorrowers}
             errorMessage={errorMessage}
             isLoading={isLoading}
             onViewDetails={(record) => {
@@ -294,6 +350,9 @@ export default function BorrowersPage() {
         <AddBorrowerModal
           onClose={() => setIsAddModalOpen(false)}
           onSave={handleCreateBorrower}
+          certificationOptions={certificationsResult?.options}
+          certificationOptionsError={certificationsResult?.error}
+          onRetryCertificationOptions={() => setCertificationsRetry((retry) => retry + 1)}
         />
       )}
 
@@ -304,19 +363,35 @@ export default function BorrowersPage() {
           detailsLoadState={currentDetailsLoadState}
           onRetryDetails={() => setDetailsRetry((retry) => retry + 1)}
           onLoadDamageFlags={fetchDamageFlags}
-          onCreateDamageFlag={createDamageFlag}
-          onResolveDamageFlag={(flagId, resolutionReason) => resolveDamageFlag(
-            borrowerDetails.borrower_id,
-            flagId,
-            resolutionReason,
-          )}
-          onUpdateDamageFlag={(flagId, payload: DamageFlagUpdateInput) => updateDamageFlag(
-            borrowerDetails.borrower_id,
-            flagId,
-            payload,
-          )}
+          onViewBorrowingRecords={viewBorrowingRecords}
+          onCreateDamageFlag={async (payload) => {
+            const result = await createDamageFlag(payload)
+            refreshBorrowerStatus()
+            return result
+          }}
+          onResolveDamageFlag={async (flagId, resolutionReason) => {
+            const result = await resolveDamageFlag(
+              borrowerDetails.borrower_id,
+              flagId,
+              resolutionReason,
+            )
+            refreshBorrowerStatus()
+            return result
+          }}
+          onUpdateDamageFlag={async (flagId, payload: DamageFlagUpdateInput) => {
+            const result = await updateDamageFlag(
+              borrowerDetails.borrower_id,
+              flagId,
+              payload,
+            )
+            refreshBorrowerStatus()
+            return result
+          }}
           equipmentOptions={equipmentOptions}
           equipmentOptionsError={equipmentOptionsError}
+          certificationOptions={certificationsResult?.options}
+          certificationOptionsError={certificationsResult?.error}
+          onRetryCertificationOptions={() => setCertificationsRetry((retry) => retry + 1)}
           onRetryEquipmentOptions={() => setEquipmentRetry((retry) => retry + 1)}
           onClose={() => setSelectedBorrower(null)}
           onSave={handleSaveBorrower}

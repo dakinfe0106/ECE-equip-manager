@@ -9,6 +9,7 @@ from .models import Asset
 INVENTORY_HEADERS = (
     "Asset ID",
     "Name",
+    "Serial Number",
     "Category",
     "Equipment Type",
     "Acquisition Date",
@@ -30,6 +31,7 @@ def inventory_rows():
         yield (
             asset.asset_identifier,
             asset.name,
+            asset.serial_number or None,
             asset.type.category.name,
             asset.type.name,
             asset.acquisition_date,

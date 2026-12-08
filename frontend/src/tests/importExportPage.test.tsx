@@ -24,11 +24,13 @@ function renderPage(path = '/import-export') {
 }
 
 describe('Import & Export page', () => {
-  it('opens on Import Records and explains that import is not available yet', () => {
+  it('opens on Import Records with the borrower list and equipment imports', () => {
     renderPage()
 
     expect(screen.getByRole('button', { name: 'Import Records' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('Spreadsheet import is not available yet')).toBeTruthy()
+    expect(screen.getByLabelText('Annual borrower list file')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Equipment spreadsheet import' })).toBeTruthy()
+    expect(screen.getByLabelText('Workbook (.xlsx)')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Export Inventory to Excel' })).toBeNull()
   })
 

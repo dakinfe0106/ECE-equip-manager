@@ -5,6 +5,7 @@ export interface AssetRecord {
   asset_id: number
   asset_identifier: string
   name: string
+  serial_number: string
   acquisition_date: string | null
   status: 'Available' | 'On_Loan' | 'Under_Maintenance' | 'Retired'
   equipment_type: {
@@ -44,17 +45,23 @@ export interface CategoryOption {
   name: string
 }
 
+export interface CertificationOption {
+  certification_id: number
+  name: string
+}
+
 export interface EquipmentTypeOption {
   type_id: number
   name: string
   description: string
   category_id: number
   category: CategoryOption
+  required_certifications?: CertificationOption[]
 }
 
 export interface AssetCreation {
-  asset_identifier: string
   name: string
+  serial_number: string
   equipment_type_id: number
   acquisition_date: string | null
 }
@@ -117,6 +124,10 @@ export function fetchEquipmentTypes(categoryId?: number): Promise<EquipmentTypeO
   return fetchJson(`${apiBaseUrl}/equipment-types/${query}`, 'Equipment type lookup')
 }
 
+export function fetchCertifications(): Promise<CertificationOption[]> {
+  return fetchJson(`${apiBaseUrl}/certifications/`, 'Certification lookup')
+}
+
 function getCsrfToken(): string | undefined {
   if (typeof document === 'undefined') {
     return undefined
@@ -173,6 +184,32 @@ export function createEquipmentType(name: string, categoryId: number): Promise<E
   return postJson('/equipment-types/', { name, category_id: categoryId }, 'Equipment type creation')
 }
 
+export function createCertification(name: string): Promise<CertificationOption> {
+  return postJson('/certifications/', { name }, 'Certification creation')
+}
+
+export async function updateEquipmentTypeCertifications(
+  typeId: number,
+  certificationIds: number[],
+): Promise<EquipmentTypeOption> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  const csrfToken = getCsrfToken()
+  if (csrfToken) {
+    headers.set('X-CSRFToken', decodeURIComponent(csrfToken))
+  }
+
+  const response = await sessionFetch(`${apiBaseUrl}/equipment-types/${typeId}/certifications/`, {
+    method: 'PUT',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ certification_ids: certificationIds }),
+  })
+  if (!response.ok) {
+    throw await responseError(response, 'Certification requirements update')
+  }
+  return response.json()
+}
+
 export async function fetchAssets(
   page = 1,
   search = '',
@@ -219,7 +256,7 @@ export async function fetchAllAssets(
   return [firstPage, ...otherPages].flatMap((page) => page.results)
 }
 
-export type AssetUpdate = Pick<AssetRecord, 'name' | 'acquisition_date'>
+export type AssetUpdate = Pick<AssetRecord, 'name' | 'serial_number' | 'acquisition_date'>
 
 export async function updateAsset(
   assetId: number,

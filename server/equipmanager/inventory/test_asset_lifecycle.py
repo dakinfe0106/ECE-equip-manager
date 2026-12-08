@@ -7,7 +7,12 @@ from django.contrib.auth import get_user_model
 from django.db import close_old_connections
 from rest_framework.test import APIClient
 
-from lending.models import Borrower, Loan
+from lending.models import (
+    AnnualBorrowerRoster,
+    AnnualBorrowerRosterEntry,
+    Borrower,
+    Loan,
+)
 from maintenance.models import MaintenanceRecord
 
 from .models import Asset, Category, EquipmentType
@@ -39,7 +44,12 @@ def asset(equipment_type):
 
 @pytest.fixture
 def borrower(db):
-    return Borrower.objects.create(first_name="Sample", unb_id="S0000001")
+    borrower = Borrower.objects.create(first_name="Sample", unb_id="S0000001")
+    # Checkout requires the borrower to be on the current annual list.
+    importer = get_user_model().objects.create_user(username="roster-importer", role="TECHNICIAN")
+    roster = AnnualBorrowerRoster.objects.create(year=2026, imported_by=importer)
+    AnnualBorrowerRosterEntry.objects.create(annual_roster=roster, borrower=borrower, username="sample")
+    return borrower
 
 
 @pytest.fixture

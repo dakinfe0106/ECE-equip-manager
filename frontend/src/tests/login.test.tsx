@@ -10,7 +10,7 @@ import AuthProvider from '../features/auth/AuthProvider'
 import { apiBaseUrl } from '../api'
 import { SESSION_CHECK_EVENT, sessionFetch } from '../features/auth/sessionFetch'
 
-const user = { id: 1, username: 'shoptech', first_name: 'Test', last_name: 'Technician', role: 'TECHNICIAN', role_label: 'Technician' }
+const user = { id: 1, username: 'shoptech', first_name: 'Test', last_name: 'Technician', email: 'shoptech@example.test', role: 'TECHNICIAN', role_label: 'Technician' }
 let signedIn = false
 let csrfRequests = 0
 let loginRequests = 0

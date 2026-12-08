@@ -14,7 +14,7 @@ function authFor(role: CurrentUser['role']) {
   return { ...technicianAuth, user: { ...technicianAuth.user!, role } }
 }
 
-function pageHtml(path: string, role: CurrentUser['role'] = 'ADMINISTRATOR') {
+function pageHtml(path: string, role: CurrentUser['role'] = 'TECHNICIAN') {
   return renderToString(
     <MemoryRouter initialEntries={[path]}>{withAuth(<AppRoutes />, authFor(role))}</MemoryRouter>,
   )
@@ -22,14 +22,14 @@ function pageHtml(path: string, role: CurrentUser['role'] = 'ADMINISTRATOR') {
 
 describe('Sidebar navigation', () => {
   it.each([
-    ['ADMINISTRATOR', ['Dashboard', 'Assets', 'Lending', 'Borrowers', 'Maintenance', 'Analytics', 'Import & Export', 'Users & Access']],
-    ['TECHNICIAN', ['Dashboard', 'Assets', 'Lending', 'Borrowers', 'Maintenance', 'Analytics', 'Import & Export']],
+    ['ADMINISTRATOR', ['Dashboard', 'Assets', 'Lending', 'Borrowers', 'Maintenance', 'Analytics', 'Import & Export']],
+    ['TECHNICIAN', ['Dashboard', 'Assets', 'Lending', 'Borrowers', 'Maintenance', 'Analytics', 'Import & Export', 'Settings', 'Technician Accounts']],
     ['FACULTY', ['Dashboard', 'Assets', 'Analytics']],
   ] as const)('shows the documented navigation for %s', (role, labels) => {
     render(<MemoryRouter>{withAuth(<Sidebar />, authFor(role))}</MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
     expect(within(nav).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(labels)
-    expect(screen.queryByRole('group', { name: 'Administration' }) !== null).toBe(role === 'ADMINISTRATOR')
+    expect(screen.queryByRole('group', { name: 'Technician management' }) !== null).toBe(role === 'TECHNICIAN')
     expect(screen.getByRole('link', { name: 'ECE Equipment Manager home' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
   })
@@ -46,7 +46,7 @@ describe('Sidebar navigation', () => {
 
 describe('Demo page routes', () => {
   it.each([
-    ['/users', 'Users & Access'],
+    ['/users', 'Technician Accounts'],
   ])('renders an honest placeholder at %s', (path, title) => {
     const html = pageHtml(path)
     const container = document.createElement('div')
@@ -95,8 +95,13 @@ describe('Demo page routes', () => {
     },
   )
 
-  it('denies Technicians direct access to Users & Access', () => {
-    expect(pageHtml('/users', 'TECHNICIAN')).toContain('Access denied')
+  it('allows Technicians to access technician account management', () => {
+    expect(pageHtml('/users', 'TECHNICIAN')).toContain('Technician Accounts')
+    expect(pageHtml('/users', 'TECHNICIAN')).not.toContain('Access denied')
+  })
+
+  it('denies Administrators direct access to technician account management', () => {
+    expect(pageHtml('/users', 'ADMINISTRATOR')).toContain('Access denied')
   })
 
   it('allows Faculty to view the Analytics page', () => {

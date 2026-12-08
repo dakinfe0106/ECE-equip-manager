@@ -10,6 +10,14 @@ interface ExtendLoanModalProps {
   onSuccess: (updatedLoan: LoanRecord) => void
 }
 
+function nextCalendarDay(dateString: string): string {
+  const [year, month, day] = dateString.split('-').map(Number)
+
+  const date = new Date(Date.UTC(year, month - 1, day + 1))
+
+  return date.toISOString().slice(0, 10)
+}
+
 const fieldClassName =
   'mt-[6px] w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:ring-2 focus:ring-primary/15'
 
@@ -86,7 +94,7 @@ function ExtendLoanModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"
       onClick={handleBackdropClick}
     >
       <section
@@ -188,7 +196,7 @@ function ExtendLoanModalContent({
                 id="new-expected-return-date"
                 type="date"
                 required
-                min={loan.expected_return_date}
+                min={nextCalendarDay(loan.expected_return_date)}
                 value={newReturnDate}
                 onChange={(event) => {
                   setNewReturnDate(event.target.value)
@@ -209,7 +217,7 @@ function ExtendLoanModalContent({
                 </p>
               )}
               <p className="mt-2 text-[10px] text-muted">
-                The new date must be on or after the original checkout date.
+                The new return date must later than the current expected return date.
               </p>
             </div>
           </div>
