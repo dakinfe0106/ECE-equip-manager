@@ -76,18 +76,28 @@ afterEach(() => {
 })
 
 it.each([
-  ['Total Assets', 'assets', null, 'All inventory meter', 'Status', ''],
-  ['Available Assets', 'assets', 'Available', 'Available meter', 'Status', 'Available'],
-  ['Assets On Loan', 'loans', 'on_loan', 'Open meter', 'Loan state', 'on_loan'],
-  ['Overdue Loans', 'loans', 'overdue', 'Overdue meter', 'Loan state', 'overdue'],
-  ['Under Maintenance', 'maintenance-records', 'in_progress', 'Open repair meter', 'Status', 'in_progress'],
-])('opens %s with the status in its first list request and filter control', async (card, resource, status, row, control, value) => {
+  ['Total Assets', 'title', 'assets', null, 'All inventory meter', 'Status', ''],
+  ['Available Assets', 'count', 'assets', 'Available', 'Available meter', 'Status', 'Available'],
+  ['Assets On Loan', 'icon', 'loans', 'on_loan', 'Open meter', 'Loan state', 'on_loan'],
+  ['Overdue Loans', 'surface', 'loans', 'overdue', 'Overdue meter', 'Loan state', 'overdue'],
+  ['Under Maintenance', 'details text', 'maintenance-records', 'in_progress', 'Open repair meter', 'Status', 'in_progress'],
+] as const)('opens %s from its %s with the status in its first list request and filter control', async (card, target, resource, status, row, control, value) => {
   const requests = mockApi()
   const user = userEvent.setup()
   renderApp()
   const summary = await screen.findByRole('article', { name: card })
+  const content = within(summary)
+  const link = content.getByRole('link', { name: new RegExp(card, 'i') })
+  const clickTarget = {
+    title: () => content.getByText(card),
+    count: () => content.findByText(String(dashboard.available_assets)),
+    icon: () => summary.querySelector('svg')!,
+    surface: () => link,
+    'details text': () => content.getByText(/view detailed records/i),
+  }[target]
+  const element = await clickTarget()
   const before = requests(resource).length
-  await user.click(within(summary).getByRole('link', { name: /view detailed records/i }))
+  await user.click(element)
   await within(await screen.findByRole('table')).findByText(row, { exact: false })
   expect(requests(resource)[before]?.searchParams.get('status')).toBe(status)
   if (resource !== 'maintenance-records') await user.click(await screen.findByRole('button', { name: /filters/i }))
