@@ -25,6 +25,7 @@ export default function useLoans(
   search = '',
   refreshKey = 0,
   borrowerUnbId = '',
+  enabled = true,
 ) {
   const requestKey = [
     filters.loanState,
@@ -43,6 +44,8 @@ export default function useLoans(
   })
 
   useEffect(() => {
+    if (!enabled) return
+
     let isCurrent = true
 
     const request = borrowerUnbId
@@ -72,7 +75,7 @@ export default function useLoans(
     return () => {
       isCurrent = false
     }
-  }, [filters, search, refreshKey, borrowerUnbId, requestKey])
+  }, [enabled, filters, search, refreshKey, borrowerUnbId, requestKey])
 
   return {
     loans: state.loans,

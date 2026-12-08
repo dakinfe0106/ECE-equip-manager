@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { AssetFilters, CategoryOption, EquipmentTypeOption } from '../api'
+import { assetStatusLabels, type AssetFilters, type AssetStatus, type CategoryOption, type EquipmentTypeOption } from '../api'
 
 interface AssetSearchToolbarProps {
   assetIdentifier: string
@@ -35,15 +35,17 @@ export default function AssetSearchToolbar({
   const filterTriggerRef = useRef<HTMLButtonElement>(null)
   const [categoryId, setCategoryId] = useState('')
   const [equipmentTypeId, setEquipmentTypeId] = useState('')
+  const [status, setStatus] = useState<AssetStatus | ''>('')
   const selectedCategoryId = categoryId ? Number(categoryId) : null
   const availableTypes = selectedCategoryId
     ? equipmentTypes.filter((type) => type.category_id === selectedCategoryId)
     : equipmentTypes
-  const activeFilterCount = Number(Boolean(filters.categoryId)) + Number(Boolean(filters.equipmentTypeId))
+  const activeFilterCount = Number(Boolean(filters.categoryId)) + Number(Boolean(filters.equipmentTypeId)) + Number(Boolean(filters.status))
 
   function openFilters() {
     setCategoryId(filters.categoryId?.toString() ?? '')
     setEquipmentTypeId(filters.equipmentTypeId?.toString() ?? '')
+    setStatus(filters.status ?? '')
     setIsFilterOpen(true)
   }
 
@@ -179,6 +181,19 @@ export default function AssetSearchToolbar({
                 ))}
               </select>
             </label>
+            <label className="mb-4 flex flex-col gap-1 text-xs font-medium text-body">
+              Status
+              <select
+                className="min-h-9 rounded-md border border-input bg-white px-2 text-xs"
+                value={status}
+                onChange={(event) => setStatus(event.target.value as AssetStatus | '')}
+              >
+                <option value="">All statuses</option>
+                {Object.entries(assetStatusLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
             {filterError && <p className="mb-3 text-xs text-danger" role="alert">{filterError}</p>}
             <div className="flex justify-between gap-2">
               <button className="rounded-md px-2 py-2 text-xs font-medium text-primary hover:bg-primary-soft" type="button" onClick={resetFilters}>
@@ -191,6 +206,7 @@ export default function AssetSearchToolbar({
                   onApplyFilters({
                     categoryId: categoryId ? Number(categoryId) : null,
                     equipmentTypeId: equipmentTypeId ? Number(equipmentTypeId) : null,
+                    status: status || undefined,
                   })
                   setIsFilterOpen(false)
                 }}
