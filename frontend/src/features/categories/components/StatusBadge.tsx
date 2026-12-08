@@ -5,7 +5,7 @@ export default function StatusBadge({ isDeleted }: { isDeleted: boolean }) {
         isDeleted ? 'bg-[#e8ebf0] text-[#5b6574]' : 'bg-[#def5e8] text-[#16864f]'
       }`}
     >
-      {isDeleted ? 'Deleted' : 'Active'}
+      {isDeleted ? 'Archived' : 'Active'}
     </span>
   )
 }

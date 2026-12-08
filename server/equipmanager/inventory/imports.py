@@ -368,18 +368,31 @@ def _check_technician(user_id) -> None:
 def _write(plan: ImportPlan, repair_technician_id: int | None) -> dict[SheetRow, str]:
     categories = {}
     for key, category in plan.category_for.items():
-        categories[key] = category or _create_or_get(
+        category = category or _create_or_get(
             lambda key=key: Category.objects.create(name=plan.category_names[key]),
             lambda key=key: Category.find_conflict(plan.category_names[key]),
         )
+        category = Category.objects.select_for_update(of=("self",)).get(pk=category.pk)
+        if category.is_deleted:
+            raise ImportFileError(CATEGORY_ARCHIVED.format(name=category.name))
+        categories[key] = category
+
     types = {}
     for (category_key, type_key), equipment_type in plan.type_for.items():
         category = categories[category_key]
         name = plan.type_names[(category_key, type_key)]
-        types[(category_key, type_key)] = equipment_type or _create_or_get(
+        equipment_type = equipment_type or _create_or_get(
             lambda category=category, name=name: EquipmentType.objects.create(category=category, name=name),
             lambda category=category, name=name: EquipmentType.find_conflict(category.pk, name),
         )
+        equipment_type = (
+            EquipmentType.objects.select_for_update(of=("self",))
+            .select_related("category")
+            .get(pk=equipment_type.pk)
+        )
+        if equipment_type.is_deleted or equipment_type.category.is_deleted:
+            raise ImportFileError(TYPE_ARCHIVED.format(name=equipment_type.name))
+        types[(category_key, type_key)] = equipment_type
 
     identifiers = {}
     for sheet_row, identifier in zip(

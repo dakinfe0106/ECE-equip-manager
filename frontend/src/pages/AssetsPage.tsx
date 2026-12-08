@@ -10,6 +10,9 @@ import AssetViewBy from '../features/assets/components/AssetViewBy'
 import AddAssetAction from '../features/assets/components/AddAssetAction'
 import AssetDetails from '../features/assets/components/AssetDetails'
 import AddAssetModal from '../features/assets/components/AddAssetModal'
+import ManageCategoriesTypesModal from '../features/categories/components/ManageCategoriesTypesModal'
+import { hasPermission } from '../features/auth/api'
+import { useAuth } from '../features/auth/useAuth'
 import { fetchCategories, fetchEquipmentTypes, type AssetFilters, type AssetRecord, type CategoryOption, type EquipmentTypeOption } from '../features/assets/api'
 import { groupAssets, type AssetView } from '../features/assets/groupAssets'
 import useAllAssets from '../features/assets/hooks/useAllAssets'
@@ -18,6 +21,8 @@ import useAssets from '../features/assets/hooks/useAssets'
 const groupNames = { category: ['category', 'categories'], type: ['equipment type', 'equipment types'] }
 
 export default function AssetsPage() {
+  const { user } = useAuth()
+  const canManageTaxonomy = hasPermission(user, 'inventory.delete_category')
   const [assetIdentifier, setAssetIdentifier] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [filters, setFilters] = useState<AssetFilters>({})
@@ -28,6 +33,7 @@ export default function AssetsPage() {
   // Bumped after a create, since the modal may have added a category or equipment type.
   const [optionsVersion, setOptionsVersion] = useState(0)
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false)
+  const [isTaxonomyManagerOpen, setIsTaxonomyManagerOpen] = useState(false)
   const [createdAsset, setCreatedAsset] = useState<AssetRecord | null>(null)
   const [lifecycleMessage, setLifecycleMessage] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null)
@@ -150,6 +156,16 @@ export default function AssetsPage() {
     }
   }
 
+  const handleTaxonomyChanged = () => {
+    setOptionsVersion((version) => version + 1)
+    setSelectedAssetId(null)
+    if (view === 'list') {
+      void list.loadAssets(list.currentPage, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
+  }
+
   return (
     <section
       className="mx-auto flex h-full min-h-0 w-full max-w-[1500px] flex-col px-[34px] pt-[34px] pb-[50px] max-[760px]:px-4 max-[760px]:pt-6 max-[760px]:pb-10"
@@ -161,6 +177,15 @@ export default function AssetsPage() {
         actions={
           <>
             <AssetViewBy value={view} onChange={changeView} />
+            {canManageTaxonomy && (
+              <button
+                type="button"
+                className="min-h-10 rounded-lg border border-line bg-white px-3 text-[11px] font-semibold text-body hover:bg-page focus-visible:outline-2 focus-visible:outline-primary"
+                onClick={() => setIsTaxonomyManagerOpen(true)}
+              >
+                Manage Categories &amp; Types
+              </button>
+            )}
             <AddAssetAction onClick={() => setIsAddAssetOpen(true)} />
           </>
         }
@@ -276,6 +301,12 @@ export default function AssetsPage() {
         <AddAssetModal
           onClose={() => setIsAddAssetOpen(false)}
           onCreated={handleAssetCreated}
+        />
+      )}
+      {isTaxonomyManagerOpen && (
+        <ManageCategoriesTypesModal
+          onClose={() => setIsTaxonomyManagerOpen(false)}
+          onDataChanged={handleTaxonomyChanged}
         />
       )}
     </section>

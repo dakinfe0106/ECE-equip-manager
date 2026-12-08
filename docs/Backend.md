@@ -427,32 +427,25 @@ The view validates input with a serializer, calls the service, converts its exce
 
 ## 5. Soft deletion
 
-Applies to `Category`, `EquipmentType`, `Asset`, `Borrower`, and the user model (see pending decisions), as listed in `database.md`.
+`Category`, `EquipmentType`, `Asset`, and `Borrower` use `is_deleted` where
+soft deletion is required. `users.User` does not: technician access is
+reversibly deactivated through Django's `is_active` field, and restoration
+reactivates the same account. Loans and maintenance records are retained
+history, not soft-deletable resources.
 
-_Proposed_ implementation:
+Category and EquipmentType archive/restore use dedicated POST actions rather
+than physical DELETE. Category archival is blocked while any non-archived
+equipment type remains. EquipmentType archival is blocked while any
+non-archived asset remains, including Retired assets. Neither operation
+cascades. EquipmentType restoration is blocked until its parent Category is
+active. These operations use transactions and row locks, preserve IDs,
+relationships, certification requirements, and history, and expose archived
+records through the management list filters. Ordinary creation and selection
+lookups continue to exclude archived taxonomy records.
 
-- Add a shared queryset in `equipmanager/soft_delete.py` when the first soft-deletable model is built. It is an abstract helper, not a business app.
-
-  ```python
-  from django.db import models
-
-
-  class SoftDeleteQuerySet(models.QuerySet):
-      def active(self):
-          return self.filter(is_deleted=False)
-
-      def deleted(self):
-          return self.filter(is_deleted=True)
-  ```
-
-- Models declare `objects = SoftDeleteQuerySet.as_manager()`. The default manager still returns every row, so uniqueness checks, restores, and history lookups see deleted records. Views must call `.active()` explicitly; tests must cover that deleted records are hidden.
-- `DELETE /api/<resource>/<pk>/` sets `is_deleted = True` and returns `204`. Override `perform_destroy`; never call `instance.delete()`.
-- Check the dependency rules in `database.md` before deleting, for example a category with active types cannot be deleted.
-- `POST /api/<resource>/<pk>/restore/` clears `is_deleted`. Restoring never creates a new row.
-- `database.md` does not say what happens when the parent of the record being restored is still soft-deleted, for example restoring a type whose category is deleted. Until that is decided (see [pending decisions](#9-pending-decisions)), reject that restore with `400` so a deleted category never ends up with an active type.
-- For users, soft deletion must also block login. See [section 6](#6-authentication-endpoints).
-- _Proposed:_ `GET /api/<resource>/?deleted=true` lists soft-deleted records for users allowed to restore them.
-- In `admin.py`, disable deletion for soft-deletable models by returning `False` from `has_delete_permission`. Admin deletion would bypass the policy.
+Category and EquipmentType serializers do not permit clients to change
+`is_deleted`. Django admin displays the flag read-only and disables physical
+deletion; adding a type through admin is limited to active categories.
 
 Loans and maintenance records are history. They have no `DELETE` endpoint.
 
@@ -504,7 +497,7 @@ Notes for the implementation:
 - DRF skips CSRF checks for anonymous requests, and `APIView.as_view()` returns a CSRF-exempt view. Putting `@csrf_protect` on the class, on `post()`, or around `as_view()` in `urls.py` does **not** work. Use `@method_decorator(csrf_protect, name='dispatch')` on the login view class, and test it with `APIClient(enforce_csrf_checks=True)`.
 - `login()` rotates the CSRF token. The frontend must fetch a new token after logging in.
 - Inactive users (`is_active = False`) cannot log in. Use this to revoke access for temporary staff.
-- The current model has no `is_deleted` field. Revocation uses `is_active`; Django also rejects inactive users on subsequent session-authenticated requests. Future user soft deletion must block login and active sessions; whether to introduce `is_deleted` remains a [pending decision](#9-pending-decisions).
+- The current model has no `is_deleted` field. Technician deactivation uses `is_active`; Django also rejects inactive users on subsequent session-authenticated requests. Restoration sets `is_active = True` on the same account.
 - Session configuration and frontend behavior:
   - `CORS_ALLOW_CREDENTIALS = True`.
   - `CSRF_TRUSTED_ORIGINS` is a comma-separated environment variable documented in `.env.example`; when omitted it defaults to `CORS_ALLOWED_ORIGINS`.
@@ -554,12 +547,10 @@ Each endpoint needs tests for:
 | --- | --- | --- |
 | Remaining `SystemUser` fields | `role` is implemented directly on `users.User`. Decide the mapping of `name`/`unb_id` and remaining fields to `users.User` or a profile with a one-to-one link. Either way, SystemUser is implemented on `users.User` and foreign keys use `settings.AUTH_USER_MODEL` | Permissions, user management |
 | `TIME_ZONE` | Currently `UTC`. `America/Moncton` matches the Shop. Under UTC the date rolls over at 8 p.m. local time in AST and 9 p.m. in ADT, so loans may show as overdue a day early. Loan and analytics date cutoffs use `timezone.localdate()` and therefore follow the configured value. | Loan due-date behavior |
-| User soft deletion vs `is_active` | Keep both flags and set `is_active = False` whenever `is_deleted = True` (current guidance), or use `is_active` as the users' only soft-delete flag and update `database.md` | User management, login |
-| Restoring a child of a soft-deleted parent | Reject the restore until the parent is restored (current guidance), or restore the parent automatically | Restore endpoints |
 | Service error handling | Views convert `BusinessRuleError` per view (current guidance), or a custom DRF exception handler in shared settings | Every service-backed endpoint |
 | Pagination | The asset list sets `PageNumberPagination` (20 per page) on its view. Open: make it the global DRF default, or keep it per view | All list endpoints |
 | Filtering and search | Manual query parameters (proposed), or add `django-filter` | List endpoints |
-| UI design fields not in the schema | Overall borrower eligibility and terms, maintenance notes, who may archive, changing an asset's category or type, and the asset archived view and status filter. Damage incident history and damage-based warnings are implemented separately; overall eligibility awaits Loan integration. See [UI-Design.md §7](UI-Design.md#7-where-the-design-differs-from-the-data-model) | Asset, borrower, loan, and maintenance features |
+| UI design fields not in the schema | Maintenance notes and changing an asset's category or type. Damage incident history, damage-based warnings, overall borrower eligibility, and the asset archived view and status filter are implemented. See [UI-Design.md §7](UI-Design.md#7-where-the-design-differs-from-the-data-model) | Asset, borrower, and maintenance features |
 | Resource names | `assets/` (matches `database.md`) vs `equipment/` (Architecture.md examples) | URLs, frontend routes. Once decided, also update the examples in `docs/README.md` ("Adding an Endpoint", "Trying a Protected Endpoint") and the comment in `inventory/urls.py` |
 
 Update this guide when a decision is made or when the first feature establishes a pattern, and link to that feature's code as the reference example.

@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 
 from equipmanager.text import name_key
@@ -130,7 +131,28 @@ class CategorySummarySerializer(CategorySerializer):
         read_only_fields = ("is_deleted",)
 
 
+class CategoryLifecycleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Category
+        fields = ("category_id", "name", "is_deleted")
+        read_only_fields = fields
+
+
+class EquipmentTypeManagementSerializer(EquipmentTypeSerializer):
+    active_asset_count = serializers.IntegerField(read_only=True)
+
+    class Meta(EquipmentTypeSerializer.Meta):
+        fields = (*EquipmentTypeSerializer.Meta.fields, "active_asset_count")
+
+
 class CategoryCreateSerializer(CategorySerializer):
+    def to_internal_value(self, data):
+        if hasattr(data, "keys") and "is_deleted" in data:
+            raise serializers.ValidationError(
+                {"is_deleted": "Use the archive or restore action to change this field."}
+            )
+        return super().to_internal_value(data)
+
     def validate_name(self, value):
         if not name_key(value):
             raise serializers.ValidationError(NAME_NEEDS_ALNUM)
@@ -172,6 +194,13 @@ class EquipmentTypeCreateSerializer(serializers.ModelSerializer):
         model = EquipmentType
         fields = ("type_id", "name", "description", "category_id")
         read_only_fields = ("type_id",)
+
+    def to_internal_value(self, data):
+        if hasattr(data, "keys") and "is_deleted" in data:
+            raise serializers.ValidationError(
+                {"is_deleted": "Use the archive or restore action to change this field."}
+            )
+        return super().to_internal_value(data)
 
     def validate_name(self, value):
         if not name_key(value):
@@ -242,3 +271,21 @@ class AssetCreateSerializer(serializers.ModelSerializer):
         if errors:
             raise serializers.ValidationError(errors)
         return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        equipment_type = (
+            EquipmentType.objects.select_for_update(of=("self",))
+            .select_related("category")
+            .get(pk=validated_data["type"].pk)
+        )
+        if equipment_type.is_deleted or equipment_type.category.is_deleted:
+            raise serializers.ValidationError(
+                {
+                    "equipment_type_id": (
+                        "Choose an active equipment type in an active category."
+                    )
+                }
+            )
+        validated_data["type"] = equipment_type
+        return super().create(validated_data)

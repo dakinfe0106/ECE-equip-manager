@@ -1,40 +1,34 @@
 import type { FormEvent } from 'react'
-import { showOptions, type DeletedFilter } from '../api'
 
 interface CategoryToolbarProps {
-  show: DeletedFilter
+  includeArchived: boolean
   searchText: string
   isLoading: boolean
-  onShowChange: (value: DeletedFilter) => void
+  onIncludeArchivedChange: (value: boolean) => void
   onSearchTextChange: (value: string) => void
   onSearch: (event: FormEvent<HTMLFormElement>) => void
   onClear: () => void
 }
 
 export default function CategoryToolbar({
-  show,
+  includeArchived,
   searchText,
   isLoading,
-  onShowChange,
+  onIncludeArchivedChange,
   onSearchTextChange,
   onSearch,
   onClear,
 }: CategoryToolbarProps) {
   return (
     <div className="flex min-h-[73px] items-center justify-between gap-[18px] px-[18px] py-[15px] max-[700px]:flex-col max-[700px]:items-start">
-      <label className="flex h-9 flex-[0_0_auto] items-center gap-[9px] text-[11px] leading-none text-[#707d90] max-[390px]:w-full max-[390px]:justify-between">
-        <span>Show:</span>
-        <select
-          className="h-9 min-w-[148px] rounded-[5px] border border-[#dce3ed] bg-white px-[10px] text-[11px] leading-none text-[#455267] outline-none focus:border-[#4a88ec] focus:shadow-[0_0_0_3px_rgb(49_118_225_/_11%)]"
-          value={show}
-          onChange={(event) => onShowChange(event.target.value as DeletedFilter)}
-        >
-          {showOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+      <label className="flex min-h-9 flex-[0_0_auto] items-center gap-2 text-[11px] leading-none text-body">
+        <input
+          type="checkbox"
+          checked={includeArchived}
+          onChange={(event) => onIncludeArchivedChange(event.target.checked)}
+          className="size-4 accent-primary"
+        />
+        <span>Include Archived</span>
       </label>
 
       <form

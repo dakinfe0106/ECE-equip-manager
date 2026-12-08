@@ -22,6 +22,7 @@ from .serializers import (
     AssetSerializer,
     AvailabilityAnalyticsQuerySerializer,
     CategoryCreateSerializer,
+    CategoryLifecycleSerializer,
     CategorySerializer,
     CategorySummarySerializer,
     CertificationCreateSerializer,
@@ -29,13 +30,19 @@ from .serializers import (
     EquipmentTypeCertificationRequirementsSerializer,
     EquipmentTypeCreateSerializer,
     EquipmentTypeLookupSerializer,
+    EquipmentTypeManagementSerializer,
     EquipmentTypeSerializer,
 )
 from .services import (
     AssetLifecycleRuleError,
+    TaxonomyLifecycleRuleError,
     archive_asset,
+    archive_category,
+    archive_equipment_type,
     reactivate_asset,
     restore_asset,
+    restore_category,
+    restore_equipment_type,
     retire_asset,
 )
 
@@ -188,11 +195,21 @@ class EquipmentTypeLookupList(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        equipment_type = save_or_raise_duplicate(
-            serializer,
-            "inventory_equipment_type_category_name_key_unique",
-            "An equipment type with this name already exists in this category.",
-        )
+        category_id = serializer.validated_data["category"].pk
+        with transaction.atomic():
+            category = Category.objects.select_for_update(of=("self",)).get(
+                pk=category_id
+            )
+            if category.is_deleted:
+                raise ValidationError(
+                    {"category_id": ["Restore the category before adding equipment types."]}
+                )
+            serializer.validated_data["category"] = category
+            equipment_type = save_or_raise_duplicate(
+                serializer,
+                "inventory_equipment_type_category_name_key_unique",
+                "An equipment type with this name already exists in this category.",
+            )
         return Response(
             EquipmentTypeLookupSerializer(equipment_type).data,
             status=status.HTTP_201_CREATED,
@@ -429,6 +446,49 @@ class AssetRestore(AssetLifecycleAction):
     service = restore_asset
 
 
+class TaxonomyLifecycleAction(APIView):
+    permission_classes = (InventoryRolePermissions,)
+    queryset = Category.objects.all()
+    model = Category
+    serializer_class = CategoryLifecycleSerializer
+    service = None
+    service_id_name = "category_id"
+
+    def post(self, request, pk):
+        try:
+            record = type(self).service(**{self.service_id_name: pk})
+        except TaxonomyLifecycleRuleError as exc:
+            raise ValidationError(
+                {field: [message] for field, message in exc.detail.items()}
+            ) from exc
+        except self.model.DoesNotExist as exc:
+            raise NotFound("The record does not exist.") from exc
+        return Response(self.serializer_class(record).data)
+
+
+class CategoryArchive(TaxonomyLifecycleAction):
+    service = archive_category
+
+
+class CategoryRestore(TaxonomyLifecycleAction):
+    service = restore_category
+
+
+class EquipmentTypeLifecycleAction(TaxonomyLifecycleAction):
+    queryset = EquipmentType.objects.all()
+    model = EquipmentType
+    serializer_class = EquipmentTypeSerializer
+    service_id_name = "type_id"
+
+
+class EquipmentTypeArchive(EquipmentTypeLifecycleAction):
+    service = archive_equipment_type
+
+
+class EquipmentTypeRestore(EquipmentTypeLifecycleAction):
+    service = restore_equipment_type
+
+
 
 class CategoryList(generics.ListAPIView):
     """List categories for the Categories screen, sorted by ID (lowest first).
@@ -467,9 +527,9 @@ class CategoryList(generics.ListAPIView):
 
 
 class CategoryEquipmentTypeList(generics.ListAPIView):
-    """Active equipment types that belong to one category, sorted by ID (lowest first)."""
+    """List a category's types with active asset counts and an optional archive filter."""
 
-    serializer_class = EquipmentTypeSerializer
+    serializer_class = EquipmentTypeManagementSerializer
     permission_classes = (InventoryRolePermissions,)
     queryset = EquipmentType.objects.all()
 
@@ -477,8 +537,29 @@ class CategoryEquipmentTypeList(generics.ListAPIView):
         category = generics.get_object_or_404(
             Category, category_id=self.kwargs["pk"]
         )
+        deleted = self.request.query_params.get("deleted", "false").lower()
+        if deleted not in DELETED_FILTER_VALUES:
+            raise ValidationError(
+                {"deleted": ['Must be one of: "false", "true", "all".']}
+            )
+
+        equipment_types = category.equipment_types.annotate(
+            active_asset_count=Count(
+                "assets",
+                filter=Q(assets__is_deleted=False),
+            )
+        )
+        if deleted != "all":
+            equipment_types = equipment_types.filter(is_deleted=(deleted == "true"))
+
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            equipment_types = equipment_types.filter(
+                Q(name__icontains=search) | Q(description__icontains=search)
+            )
+
         return (
-            category.equipment_types.filter(is_deleted=False)
+            equipment_types
             .select_related("category")
             .order_by("type_id")
         )

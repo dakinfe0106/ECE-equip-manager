@@ -1,6 +1,6 @@
 from django.db import transaction
 
-from .models import Asset
+from .models import Asset, Category, EquipmentType
 
 ASSET_ON_LOAN = "This asset has an active loan and can't be retired."
 ASSET_IN_MAINTENANCE = "Complete its maintenance and choose Retire Asset."
@@ -11,12 +11,108 @@ ASSET_CANNOT_BE_ARCHIVED = "Only available or retired assets can be archived."
 ASSET_NOT_ARCHIVED = "Only archived assets can be restored."
 TYPE_ARCHIVED = "Restore the equipment type before restoring this asset."
 CATEGORY_ARCHIVED = "Restore the category before restoring this asset."
+CATEGORY_ALREADY_ARCHIVED = "This category is already archived."
+CATEGORY_NOT_ARCHIVED = "This category is not archived."
+TYPE_ALREADY_ARCHIVED = "This equipment type is already archived."
+TYPE_NOT_ARCHIVED = "This equipment type is not archived."
+TYPE_CATEGORY_ARCHIVED = "Restore the category before restoring this equipment type."
 
 
 class AssetLifecycleRuleError(Exception):
     def __init__(self, detail: dict[str, str]):
         self.detail = detail
         super().__init__(str(detail))
+
+
+class TaxonomyLifecycleRuleError(Exception):
+    def __init__(self, detail: dict[str, str]):
+        self.detail = detail
+        super().__init__(str(detail))
+
+
+@transaction.atomic
+def archive_category(*, category_id: int) -> Category:
+    category = Category.objects.select_for_update(of=("self",)).get(pk=category_id)
+    if category.is_deleted:
+        raise TaxonomyLifecycleRuleError({"detail": CATEGORY_ALREADY_ARCHIVED})
+
+    active_type_count = EquipmentType.objects.filter(
+        category_id=category.pk,
+        is_deleted=False,
+    ).count()
+    if active_type_count:
+        noun = "equipment type" if active_type_count == 1 else "equipment types"
+        raise TaxonomyLifecycleRuleError(
+            {
+                "detail": (
+                    f"Archive blocked: this category has {active_type_count} active "
+                    f"{noun}. Archive each type first."
+                )
+            }
+        )
+
+    category.is_deleted = True
+    category.save(update_fields=("is_deleted",))
+    return category
+
+
+@transaction.atomic
+def restore_category(*, category_id: int) -> Category:
+    category = Category.objects.select_for_update(of=("self",)).get(pk=category_id)
+    if not category.is_deleted:
+        raise TaxonomyLifecycleRuleError({"detail": CATEGORY_NOT_ARCHIVED})
+
+    category.is_deleted = False
+    category.save(update_fields=("is_deleted",))
+    return category
+
+
+@transaction.atomic
+def archive_equipment_type(*, type_id: int) -> EquipmentType:
+    equipment_type = EquipmentType.objects.select_for_update(of=("self",)).get(
+        pk=type_id
+    )
+    if equipment_type.is_deleted:
+        raise TaxonomyLifecycleRuleError({"detail": TYPE_ALREADY_ARCHIVED})
+
+    active_asset_count = Asset.objects.filter(
+        type_id=equipment_type.pk,
+        is_deleted=False,
+    ).count()
+    if active_asset_count:
+        noun = "asset" if active_asset_count == 1 else "assets"
+        raise TaxonomyLifecycleRuleError(
+            {
+                "detail": (
+                    f"Archive blocked: this equipment type has {active_asset_count} "
+                    f"active {noun}, including retired assets. Archive each asset first."
+                )
+            }
+        )
+
+    equipment_type.is_deleted = True
+    equipment_type.save(update_fields=("is_deleted",))
+    return equipment_type
+
+
+@transaction.atomic
+def restore_equipment_type(*, type_id: int) -> EquipmentType:
+    category_id = EquipmentType.objects.values_list("category_id", flat=True).get(
+        pk=type_id
+    )
+    category = Category.objects.select_for_update(of=("self",)).get(pk=category_id)
+    equipment_type = EquipmentType.objects.select_for_update(of=("self",)).get(
+        pk=type_id
+    )
+
+    if category.is_deleted:
+        raise TaxonomyLifecycleRuleError({"detail": TYPE_CATEGORY_ARCHIVED})
+    if not equipment_type.is_deleted:
+        raise TaxonomyLifecycleRuleError({"detail": TYPE_NOT_ARCHIVED})
+
+    equipment_type.is_deleted = False
+    equipment_type.save(update_fields=("is_deleted",))
+    return equipment_type
 
 
 def _locked_active_asset(asset_id: int) -> Asset:

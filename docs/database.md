@@ -220,17 +220,19 @@ soft-deleted. Return-condition choices are also enforced by a database check.
 
 ### SystemUser
 
-SystemUser is the logical record for people who sign in to the application. It is implemented on the custom user model `users.User` (`settings.AUTH_USER_MODEL`), whose primary key is `id`. Reference it through `settings.AUTH_USER_MODEL` or `get_user_model()`; do not create a second model for authentication. The required `role` is implemented directly on `users.User` as a `varchar(20)` with the three choices below and a database check constraint (`users_user_role_valid`). Migration `users.0002` assigns `ADMINISTRATOR` to every existing account, as confirmed for the current dataset; it does not change Django staff/superuser flags. New accounts must explicitly select a role; there is no ongoing default. The remaining name, UNB ID, and deletion fields and their mapping are still [pending decisions](Backend.md#9-pending-decisions).
+SystemUser is the logical record for people who sign in to the application. It is implemented on the custom user model `users.User` (`settings.AUTH_USER_MODEL`), whose primary key is `id`. Reference it through `settings.AUTH_USER_MODEL` or `get_user_model()`; do not create a second model for authentication. The required `role` is implemented directly on `users.User` as a `varchar(20)` with the three choices below and a database check constraint (`users_user_role_valid`). Migration `users.0002` assigns `ADMINISTRATOR` to every existing account; it does not change Django staff/superuser flags. New accounts must explicitly select a role; there is no ongoing default. Account access is reversibly deactivated with Django's `is_active` field; technician restoration reactivates the same account. User accounts do not use the application's `is_deleted` soft-delete field.
 
-| Column     | Type         | Nullable | Constraints/default                        |
-| ---------- | ------------ | -------- | ------------------------------------------ |
-| id         | bigint       | No       | PK                                         |
-| name       | varchar(255) | No       | Trimmed, nonempty                          |
-| unb_id     | varchar(100) | No       | Trimmed, nonempty; unique within SystemUser |
-| role       | varchar(20)  | No       | `TECHNICIAN`, `FACULTY`, `ADMINISTRATOR`   |
-| is_deleted | boolean      | No       | Default `False`                            |
+| Column       | Type         | Nullable | Constraints/default                      |
+| ------------ | ------------ | -------- | ---------------------------------------- |
+| id           | bigint       | No       | PK                                       |
+| username     | varchar(150) | No       | Django `AbstractUser`; unique            |
+| first_name   | varchar(150) | No       | Django `AbstractUser`; defaults to empty |
+| last_name    | varchar(150) | No       | Django `AbstractUser`; defaults to empty |
+| email        | varchar(254) | No       | Django `AbstractUser`; defaults to empty |
+| role         | varchar(20)  | No       | `TECHNICIAN`, `FACULTY`, `ADMINISTRATOR` |
+| is_active    | boolean      | No       | Django `AbstractUser`; default `True`     |
 
-`Borrower.unb_id` and `SystemUser.unb_id` are **independently** unique; the same person may appear in both tables. The approved Technician, Faculty, and Administrator access roles are stored in `users.User.role`. The backend enforces the role policy for each protected operation; a role label alone is never authorization.
+Other inherited `AbstractUser` authentication and administration fields are omitted. `Borrower.unb_id` identifies borrowers independently of technician account usernames. The approved Technician, Faculty, and Administrator access roles are stored in `users.User.role`. The backend enforces the role policy for each protected operation; a role label alone is never authorization.
 
 ### LoginFailureWindow
 
@@ -295,8 +297,8 @@ is required.
 ### Naming, deletion, and restoration
 
 1. Trim whitespace from all string input as described in section 1. Category and equipment type names are unique by name key (section 1); certification names and asset IDs are unique ignoring case. A rejected name reports the existing record's name and whether it is archived. Name and identifier reservations continue across soft deletion.
-2. Soft-delete `Category`, `EquipmentType`, `Asset`, `Borrower`, and `SystemUser`; do not cascade soft-deletion through related tables.
-3. Prevent deletion of a category with active dependent equipment types, an equipment type with active dependent assets, or an asset with an open loan or maintenance record. Deactivated/soft-deleted records are unavailable for new operations, but existing transaction history stays accessible to authorized users.
+2. Soft-delete `Category`, `EquipmentType`, `Asset`, and `Borrower`; do not cascade soft-deletion through related tables. Technician account access is instead reversibly deactivated through `users.User.is_active`; it does not use `is_deleted`.
+3. Prevent archiving a category with non-archived equipment types, an equipment type with non-archived assets (including Retired assets), or an asset with an open loan or maintenance record. Archive and restore taxonomy records transactionally with row locks. Do not cascade either action; restoring an equipment type requires its category to be active. Deactivated/soft-deleted records are unavailable for new operations, but existing transaction history stays accessible to authorized users.
 4. Restore an existing record by clearing `is_deleted`, not by inserting a duplicate. `Certification` and join-table associations are not part of the general soft-delete workflow; changes to them must be deliberate and preserve transaction-related semantics.
 5. Use protected physical-deletion behavior on foreign keys. Do not offer ordinary UI deletion of loans or maintenance history; administrative corrections should be controlled and auditable.
 

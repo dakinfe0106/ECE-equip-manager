@@ -1,5 +1,4 @@
 import type { Category } from '../api'
-import { PencilIcon, TrashIcon } from './icons'
 import StatusBadge from './StatusBadge'
 
 const headerBaseClassName =
@@ -9,12 +8,13 @@ const cellClassName = 'h-12 border-t border-[#edf0f4] px-[14px] text-[10px]'
 
 interface CategoryTableProps {
   categories: Category[]
-  canChange: boolean
-  canDelete: boolean
+  canManage: boolean
   emptyMessage: string
   isLoading: boolean
   errorMessage: string
   onSelectCategory: (category: Category) => void
+  onArchive: (category: Category) => void
+  onRestore: (category: Category) => void
 }
 
 function describeTypeCount(count: number): string {
@@ -24,12 +24,13 @@ function describeTypeCount(count: number): string {
 
 export default function CategoryTable({
   categories,
-  canChange,
-  canDelete,
+  canManage,
   emptyMessage,
   isLoading,
   errorMessage,
   onSelectCategory,
+  onArchive,
+  onRestore,
 }: CategoryTableProps) {
   return (
     <div className="min-h-0 flex-1 overflow-auto border-t border-[#e8edf3]">
@@ -38,8 +39,9 @@ export default function CategoryTable({
           <tr>
             <th className={`${headerClassName} pl-[19px]`} scope="col">ID</th>
             <th className={headerClassName} scope="col">Category Name</th>
-            <th className={headerClassName} scope="col">is_deleted</th>
-            {(canChange || canDelete) && (
+            <th className={headerClassName} scope="col">Active Equipment Types</th>
+            <th className={headerClassName} scope="col">Status</th>
+            {canManage && (
               <th className={`${headerBaseClassName} text-center`} scope="col">Actions</th>
             )}
           </tr>
@@ -63,32 +65,48 @@ export default function CategoryTable({
                   {describeTypeCount(category.equipment_type_count)}
                 </span>
               </td>
+              <td className={`${cellClassName} whitespace-normal`}>
+                <span>
+                  {category.equipment_type_count}{' '}
+                  {category.equipment_type_count === 1
+                    ? 'active equipment type'
+                    : 'active equipment types'}
+                </span>
+                {!category.is_deleted && category.equipment_type_count > 0 && (
+                  <p className="mb-0 mt-1 max-w-[280px] text-[9px] text-warning">
+                    Archive each active type before archiving this category.
+                  </p>
+                )}
+              </td>
               <td className={cellClassName}>
                 <StatusBadge isDeleted={category.is_deleted} />
               </td>
-              {(canChange || canDelete) && (
+              {canManage && (
                 <td className={cellClassName}>
                   <div className="flex items-center justify-center gap-3">
-                    {canChange && (
+                    {category.is_deleted ? (
                       <button
                         type="button"
-                        disabled
-                        title="Coming soon"
-                        aria-label={`Edit ${category.name} (coming soon)`}
-                        className="cursor-not-allowed rounded p-1 text-[#2875e4]"
+                        aria-label={`Restore ${category.name}`}
+                        className="rounded px-2 py-1 text-[10px] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                        onClick={() => onRestore(category)}
                       >
-                        <PencilIcon />
+                        Restore
                       </button>
-                    )}
-                    {canDelete && (
+                    ) : (
                       <button
                         type="button"
-                        disabled
-                        title="Coming soon"
-                        aria-label={`Delete ${category.name} (coming soon)`}
-                        className="cursor-not-allowed rounded p-1 text-[#d84d58]"
+                        aria-label={`Archive ${category.name}`}
+                        title={
+                          category.equipment_type_count
+                            ? 'Archive each active equipment type first.'
+                            : undefined
+                        }
+                        disabled={category.equipment_type_count > 0}
+                        className="rounded px-2 py-1 text-[10px] font-semibold text-danger hover:underline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                        onClick={() => onArchive(category)}
                       >
-                        <TrashIcon />
+                        Archive
                       </button>
                     )}
                   </div>
@@ -100,7 +118,7 @@ export default function CategoryTable({
             <tr>
               <td
                 className="h-[116px] border-t border-[#edf0f4] px-[14px] text-center text-[10px] text-[#8792a2] whitespace-normal"
-                colSpan={canChange || canDelete ? 4 : 3}
+                colSpan={canManage ? 5 : 4}
               >
                 {errorMessage ? 'The category list could not be loaded.' : emptyMessage}
               </td>
