@@ -29,7 +29,13 @@ export default function LendingPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSearch = searchParams.get('search') ?? ''
   const borrowerUnbId = searchParams.get('borrower_unb_id') ?? ''
-  const [showCheckoutModal, setShowCheckoutModal] = useState(false)
+  const assetId = searchParams.get('asset_id') ?? ''
+  const [showCheckoutModal, setShowCheckoutModal] = useState(
+    () => searchParams.get('checkout') === '1',
+  )
+  const [checkoutAssetId, setCheckoutAssetId] = useState(
+    () => searchParams.get('checkout') === '1' ? assetId : '',
+  )
   const [showExtendLoanModal, setShowExtendLoanModal] = useState(false)
   const [extensionSuccessMessage, setExtensionSuccessMessage] = useState('')
   const [showReturnLoanModal, setShowReturnLoanModal] = useState(false)
@@ -63,6 +69,8 @@ export default function LendingPage() {
     debouncedSearch,
     refreshKey,
     borrowerUnbId,
+    true,
+    assetId,
   )
 
   // Count only filters that differ from their default values.
@@ -75,6 +83,24 @@ export default function LendingPage() {
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       next.delete('borrower_unb_id')
+      return next
+    }, { replace: true })
+  }
+
+  const clearAssetFilter = () => {
+    setCurrentPage(1)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('asset_id')
+      return next
+    }, { replace: true })
+  }
+
+  const closeCheckoutModal = () => {
+    setShowCheckoutModal(false)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('checkout')
       return next
     }, { replace: true })
   }
@@ -99,7 +125,10 @@ export default function LendingPage() {
         actions={
           <button
             type="button"
-            onClick={() => setShowCheckoutModal(true)}
+            onClick={() => {
+              setCheckoutAssetId('')
+              setShowCheckoutModal(true)
+            }}
             className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-primary bg-primary px-[15px] text-[11px] font-semibold text-white hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
           >
             + New Loan
@@ -236,6 +265,24 @@ export default function LendingPage() {
               className="rounded px-2 py-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
             >
               Clear borrower filter
+            </button>
+          </div>
+        )}
+
+        {assetId && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-divider bg-primary-soft px-[17px] py-2 text-[11px] text-primary"
+          >
+            <span>
+              Showing lending history for asset ID <strong>{assetId}</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={clearAssetFilter}
+              className="rounded px-2 py-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            >
+              Clear asset filter
             </button>
           </div>
         )}
@@ -403,9 +450,10 @@ export default function LendingPage() {
 
       {showCheckoutModal && (
         <CheckoutModal
-          onClose={() => setShowCheckoutModal(false)}
+          initialAssetId={checkoutAssetId}
+          onClose={closeCheckoutModal}
           onSuccess={(loan) => {
-            setShowCheckoutModal(false)
+            closeCheckoutModal()
             setCheckoutSuccessMessage(
               `${loan.equipment_name} was checked out to ${loan.borrower_name}.`,
             )

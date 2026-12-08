@@ -11,7 +11,11 @@ export interface CurrentUser {
 }
 
 export function hasPermission(user: CurrentUser | null, permission: string): boolean {
-  if (permission === 'lending.view_borrower') {
+  if (
+    permission === 'lending.view_borrower'
+    || permission === 'lending.view_loan'
+    || permission === 'lending.add_loan'
+  ) {
     return user?.role === 'TECHNICIAN' || user?.role === 'ADMINISTRATOR'
   }
 

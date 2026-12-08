@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import type { AuthState } from '../features/auth/AuthContext'
 import * as assetsApi from '../features/assets/api'
 import { AssetLookupError, type AssetRecord } from '../features/assets/api'
@@ -37,10 +38,16 @@ function renderDetails(asset: AssetRecord, auth: AuthState = technicianAuth) {
   const onAssetUpdated = vi.fn()
   const user = userEvent.setup()
   render(
-    withAuth(
-      <AssetDetails asset={asset} onAssetUpdated={onAssetUpdated} onClose={vi.fn()} />,
-      auth,
-    ),
+    <MemoryRouter>
+      {withAuth(
+        <AssetDetails
+          asset={asset}
+          onAssetUpdated={onAssetUpdated}
+          onClose={vi.fn()}
+        />,
+        auth,
+      )}
+    </MemoryRouter>,
   )
   return { user, onAssetUpdated }
 }

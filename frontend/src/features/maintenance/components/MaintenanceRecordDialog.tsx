@@ -303,14 +303,13 @@ export default function MaintenanceRecordDialog({
               {preselectedAsset ? (
                 <div className="col-span-full flex flex-col gap-1.5 text-[11px]">
                   <span className="font-semibold text-muted">
-                    Returned equipment
+                    Selected equipment
                   </span>
                   <div className="min-h-10 rounded-lg border border-input bg-page px-3 py-2.5 text-[12px] text-body">
                     {preselectedAsset.asset_identifier} · {preselectedAsset.name}
                   </div>
                   <span className="text-[10px] font-normal text-muted">
-                    This equipment was returned as damaged and is already marked
-                    Under Maintenance.
+                    The asset’s current status and maintenance restrictions are checked when you save.
                   </span>
                 </div>
               ) : (

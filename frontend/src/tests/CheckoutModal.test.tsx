@@ -220,6 +220,41 @@ describe('CheckoutModal integration', () => {
         ).toBeNull()
     })
 
+    it('prefills the requested asset only when it is available', async () => {
+        render(
+            <CheckoutModal
+                initialAssetId="104"
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+
+        expect(await screen.findByLabelText('Asset *')).toHaveProperty(
+            'value',
+            '104',
+        )
+    })
+
+    it('does not preselect an asset that is no longer available', async () => {
+        render(
+            <CheckoutModal
+                initialAssetId="101"
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+
+        expect(await screen.findByLabelText('Asset *')).toHaveProperty(
+            'value',
+            '',
+        )
+        expect(
+            screen.getByText(
+                'The selected asset is no longer available for checkout.',
+            ),
+        ).toBeTruthy()
+    })
+
     it('shows an empty-state message when no assets are available', async () => {
         server.use(
             http.get(`${apiBaseUrl}/assets/`, () =>

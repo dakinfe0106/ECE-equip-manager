@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type MouseEvent,
 } from 'react'
+import { useNavigate } from 'react-router'
 
 import {
   AssetLookupError,
@@ -37,6 +38,17 @@ const statusClassNames: Record<AssetRecord['status'], string> = {
 }
 
 type LifecycleAction = 'retire' | 'reactivate' | 'archive' | 'restore'
+
+interface PreselectedMaintenanceAsset {
+  asset_id: number
+  asset_identifier: string
+  name: string
+}
+
+interface PendingAssetNavigation {
+  path: string
+  state?: { preselectedAsset: PreselectedMaintenanceAsset }
+}
 
 const lifecycleCopy: Record<
   LifecycleAction,
@@ -98,10 +110,17 @@ export default function AssetDetails({
   onAssetUpdated,
 }: AssetDetailsProps) {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const canEdit = hasPermission(user, 'inventory.change_asset')
+  const canViewLending = hasPermission(user, 'lending.view_loan')
   const canViewMaintenance = hasPermission(
     user,
     'maintenance.view_maintenancerecord',
+  )
+  const canCheckout = hasPermission(user, 'lending.add_loan')
+  const canStartMaintenance = hasPermission(
+    user,
+    'maintenance.add_maintenancerecord',
   )
   const dialogRef = useRef<HTMLDialogElement>(null)
 
@@ -113,6 +132,8 @@ export default function AssetDetails({
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false)
   const [pendingLifecycle, setPendingLifecycle] =
     useState<LifecycleAction | null>(null)
+  const [pendingNavigation, setPendingNavigation] =
+    useState<PendingAssetNavigation | null>(null)
   const [isChangingStatus, setIsChangingStatus] = useState(false)
   const [lifecycleError, setLifecycleError] = useState('')
   const lifecycleTriggerRef = useRef<HTMLButtonElement>(null)
@@ -181,6 +202,7 @@ export default function AssetDetails({
   }
 
   const handleDiscardChanges = () => {
+    const navigation = pendingNavigation
     setDraft({
       name: asset.name,
       serial_number: asset.serial_number,
@@ -190,11 +212,30 @@ export default function AssetDetails({
     setShowUnsavedWarning(false)
     setValidationError('')
     setErrorMessage('')
+    setPendingNavigation(null)
     onClose()
+    if (navigation) {
+      navigate(navigation.path, { state: navigation.state })
+    }
   }
 
   const handleKeepEditing = () => {
     setShowUnsavedWarning(false)
+    setPendingNavigation(null)
+  }
+
+  const requestNavigation = (
+    path: string,
+    state?: PendingAssetNavigation['state'],
+  ) => {
+    if (isEditing && isDirty) {
+      setPendingNavigation({ path, state })
+      setShowUnsavedWarning(true)
+      return
+    }
+
+    onClose()
+    navigate(path, { state })
   }
 
   const closeOnBackdropClick = (
@@ -266,6 +307,22 @@ export default function AssetDetails({
   }
 
   const canRetire = asset.status === 'Available'
+  const parentIsArchived =
+    Boolean(asset.equipment_type.is_deleted)
+    || Boolean(asset.equipment_type.category.is_deleted)
+  const workflowBlocker = asset.is_deleted
+    ? 'Archived assets cannot be checked out or placed into maintenance.'
+    : parentIsArchived
+      ? 'Restore the equipment type and category before using this asset.'
+      : asset.status === 'On_Loan'
+        ? 'Return this asset before starting maintenance; it cannot be checked out while on loan.'
+        : asset.status === 'Under_Maintenance'
+          ? 'This asset is already under maintenance.'
+          : asset.status === 'Retired'
+            ? 'Reactivate this asset before checkout or maintenance.'
+            : ''
+  const operationsBusy =
+    isSaving || isChangingStatus || pendingLifecycle !== null
   const canArchive =
     asset.status === 'Available' || asset.status === 'Retired'
   const restoreBlocker = asset.equipment_type.category.is_deleted
@@ -835,44 +892,81 @@ export default function AssetDetails({
           Asset Operations
         </h3>
         <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            disabled
-            title="Lending History feature coming in a future sprint."
-            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-[#f8f9fb] px-3 py-2 text-[11px] font-[650] text-[#8792a2] disabled:cursor-not-allowed"
-          >
-            View Lending History <span>›</span>
-          </button>
+          {canViewLending && (
+            <button
+              type="button"
+              onClick={() =>
+                requestNavigation(`/loans?asset_id=${asset.asset_id}`)
+              }
+              disabled={operationsBusy}
+              className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[11px] font-[650] text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              View Lending History <span>›</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            disabled
-            title="Maintenance History feature coming in a future sprint."
-            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-[#f8f9fb] px-3 py-2 text-[11px] font-[650] text-[#8792a2] disabled:cursor-not-allowed"
-          >
-            View Maintenance History <span>›</span>
-          </button>
+          {canViewMaintenance && (
+            <button
+              type="button"
+              onClick={() =>
+                requestNavigation(`/maintenance?asset_id=${asset.asset_id}`)
+              }
+              disabled={operationsBusy}
+              className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[11px] font-[650] text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              View Maintenance History <span>›</span>
+            </button>
+          )}
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
-            type="button"
-            disabled
-            title="Checkout feature coming in a future sprint."
-          >
-            Check Out Asset
-          </button>
+          {canCheckout && (
+            <button
+              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              onClick={() => {
+                const params = new URLSearchParams({
+                  asset_id: String(asset.asset_id),
+                  checkout: '1',
+                })
+                requestNavigation(`/loans?${params}`)
+              }}
+              disabled={operationsBusy || Boolean(workflowBlocker)}
+              title={workflowBlocker || undefined}
+            >
+              Check Out Asset
+            </button>
+          )}
 
-          <button
-            className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
-            type="button"
-            disabled
-            title="Maintenance feature coming in a future sprint."
-          >
-            Start Maintenance
-          </button>
+          {canStartMaintenance && (
+            <button
+              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              onClick={() => {
+                const params = new URLSearchParams({
+                  asset_id: String(asset.asset_id),
+                  create: '1',
+                })
+                requestNavigation(`/maintenance?${params}`, {
+                  preselectedAsset: {
+                    asset_id: asset.asset_id,
+                    asset_identifier: asset.asset_identifier,
+                    name: asset.name,
+                  },
+                })
+              }}
+              disabled={operationsBusy || Boolean(workflowBlocker)}
+              title={workflowBlocker || undefined}
+            >
+              Start Maintenance
+            </button>
+          )}
         </div>
+        {(canCheckout || canStartMaintenance) && workflowBlocker && (
+          <p className="mt-3 text-[10px] text-[#68768a]">
+            {workflowBlocker}
+          </p>
+        )}
       </section>
 
       {statusMessage && (

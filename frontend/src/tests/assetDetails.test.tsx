@@ -16,6 +16,7 @@ import {
   screen,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation } from 'react-router'
 import * as assetsApi from '../features/assets/api'
 import type { AssetRecord } from '../features/assets/api'
 import AssetDetails from '../features/assets/components/AssetDetails'
@@ -43,20 +44,55 @@ function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
 
 const noop = () => {}
 
-function renderAssetDetails(onClose = vi.fn()) {
+function LocationDisplay() {
+  const location = useLocation()
+  return (
+    <output data-testid="route-location">
+      {location.pathname}{location.search}{JSON.stringify(location.state)}
+    </output>
+  )
+}
+
+function renderAssetDetails(
+  onClose = vi.fn(),
+  asset = makeAsset(),
+  auth = technicianAuth,
+) {
   const user = userEvent.setup()
 
   render(
-    withAuth(
-      <AssetDetails
-        asset={makeAsset()}
-        onAssetUpdated={noop}
-        onClose={onClose}
-      />,
-    ),
+    <MemoryRouter initialEntries={['/assets']}>
+      <LocationDisplay />
+      {withAuth(
+        <AssetDetails
+          asset={asset}
+          onAssetUpdated={noop}
+          onClose={onClose}
+        />,
+        auth,
+      )}
+    </MemoryRouter>,
   )
 
   return { user, onClose }
+}
+
+function assetDetailsHtml(
+  asset = makeAsset(),
+  auth = technicianAuth,
+) {
+  return renderToString(
+    <MemoryRouter>
+      {withAuth(
+        <AssetDetails
+          asset={asset}
+          onAssetUpdated={noop}
+          onClose={noop}
+        />,
+        auth,
+      )}
+    </MemoryRouter>,
+  )
 }
 
 // jsdom does not implement the native dialog methods.
@@ -86,15 +122,17 @@ describe('AssetDetails modal', () => {
     const onClose = vi.fn()
 
     render(
-      <StrictMode>
-        {withAuth(
-          <AssetDetails
-            asset={makeAsset()}
-            onAssetUpdated={noop}
-            onClose={onClose}
-          />,
-        )}
-      </StrictMode>,
+      <MemoryRouter>
+        <StrictMode>
+          {withAuth(
+            <AssetDetails
+              asset={makeAsset()}
+              onAssetUpdated={noop}
+              onClose={onClose}
+            />,
+          )}
+        </StrictMode>
+      </MemoryRouter>,
     )
 
     expect(
@@ -104,15 +142,7 @@ describe('AssetDetails modal', () => {
   })
 
   it('shows every field required by the acceptance criteria', () => {
-    const html = renderToString(
-      withAuth(
-        <AssetDetails
-          asset={makeAsset()}
-          onAssetUpdated={noop}
-          onClose={noop}
-        />,
-      ),
-    )
+    const html = assetDetailsHtml()
 
     expect(html).toContain('<dialog')
     expect(html).toContain('aria-labelledby="details-title"')
@@ -140,21 +170,124 @@ describe('AssetDetails modal', () => {
     // Serial Number is optional and editable.
     expect(html).toContain('Serial Number')
 
-    // Verify history placeholders.
+    // Verify history and workflow actions.
     expect(html).toContain('View Lending History')
     expect(html).toContain('View Maintenance History')
+    expect(html).toContain('Check Out Asset')
+    expect(html).toContain('Start Maintenance')
+  })
+
+  it('navigates to exact asset history and prefilled workflows', async () => {
+    const { user } = renderAssetDetails(
+      vi.fn(),
+      makeAsset({ status: 'Available' }),
+    )
+    const route = screen.getByTestId('route-location')
+
+    await user.click(screen.getByRole('button', { name: /View Lending History/ }))
+    expect(route.textContent).toContain('/loans?asset_id=1')
+
+    await user.click(screen.getByRole('button', { name: /View Maintenance History/ }))
+    expect(route.textContent).toContain('/maintenance?asset_id=1')
+
+    await user.click(screen.getByRole('button', { name: 'Check Out Asset' }))
+    expect(route.textContent).toContain('/loans?asset_id=1&checkout=1')
+
+    await user.click(screen.getByRole('button', { name: 'Start Maintenance' }))
+    expect(route.textContent).toContain('/maintenance?asset_id=1&create=1')
+    expect(route.textContent).toContain('"asset_identifier":"ECE-OSC-001"')
+  })
+
+  it('asks before leaving when asset details have unsaved edits', async () => {
+    const onClose = vi.fn()
+    const { user } = renderAssetDetails(
+      onClose,
+      makeAsset({ status: 'Available' }),
+    )
+
+    await user.clear(screen.getByLabelText('Asset Name *'))
+    await user.type(screen.getByLabelText('Asset Name *'), 'Updated name')
+    await user.click(screen.getByRole('button', { name: /View Lending History/ }))
+
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByTestId('route-location').textContent)
+      .toContain('/loans?asset_id=1')
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('keeps history available but blocks workflows for archived assets', () => {
+    renderAssetDetails(
+      vi.fn(),
+      makeAsset({ status: 'Retired', is_deleted: true }),
+    )
+
+    expect(screen.getByRole('button', { name: /View Lending History/ })).toHaveProperty(
+      'disabled',
+      false,
+    )
+    expect(screen.getByRole('button', { name: /View Maintenance History/ })).toHaveProperty(
+      'disabled',
+      false,
+    )
+    expect(screen.getByRole('button', { name: 'Check Out Asset' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+    expect(screen.getByRole('button', { name: 'Start Maintenance' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+    expect(
+      screen.getByText('Archived assets cannot be checked out or placed into maintenance.'),
+    ).toBeTruthy()
+  })
+
+  it('keeps history available but blocks workflows for retired assets', () => {
+    renderAssetDetails(vi.fn(), makeAsset({ status: 'Retired' }))
+
+    expect(screen.getByRole('button', { name: /View Lending History/ })).toHaveProperty(
+      'disabled',
+      false,
+    )
+    expect(screen.getByRole('button', { name: /View Maintenance History/ })).toHaveProperty(
+      'disabled',
+      false,
+    )
+    expect(screen.getByRole('button', { name: 'Check Out Asset' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+    expect(screen.getByRole('button', { name: 'Start Maintenance' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+  })
+
+  it('hides lending and maintenance actions from faculty', () => {
+    const faculty = {
+      ...technicianAuth,
+      user: {
+        ...technicianAuth.user!,
+        role: 'FACULTY' as const,
+        role_label: 'Faculty',
+      },
+    }
+
+    renderAssetDetails(
+      vi.fn(),
+      makeAsset({ status: 'Available' }),
+      faculty,
+    )
+
+    expect(screen.queryByRole('button', { name: /View Lending History/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /View Maintenance History/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check Out Asset' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start Maintenance' })).toBeNull()
   })
 
   it('says when the acquisition date is missing', () => {
-    const html = renderToString(
-      withAuth(
-        <AssetDetails
-          asset={makeAsset({ acquisition_date: null })}
-          onAssetUpdated={noop}
-          onClose={noop}
-        />,
-      ),
-    )
+    const html = assetDetailsHtml(makeAsset({ acquisition_date: null }))
 
     expect(html).toContain('Acquisition Date')
     expect(html).toContain('type="date"')
@@ -168,15 +301,7 @@ describe('AssetDetails modal', () => {
       { certification_id: 2, name: 'High Voltage' },
     ]
 
-    const html = renderToString(
-      withAuth(
-        <AssetDetails
-          asset={asset}
-          onAssetUpdated={noop}
-          onClose={noop}
-        />,
-      ),
-    )
+    const html = assetDetailsHtml(asset)
 
     expect(html).toContain('Required Certifications')
     expect(html).toContain('Lab Safety, High Voltage')
@@ -186,15 +311,7 @@ describe('AssetDetails modal', () => {
     const asset = makeAsset()
     asset.equipment_type.required_certifications = []
 
-    const html = renderToString(
-      withAuth(
-        <AssetDetails
-          asset={asset}
-          onAssetUpdated={noop}
-          onClose={noop}
-        />,
-      ),
-    )
+    const html = assetDetailsHtml(asset)
 
     expect(html).toContain('Required Certifications')
     expect(html).toContain('value="None"')
@@ -317,9 +434,17 @@ describe('AssetTable', () => {
     const update = vi.spyOn(assetsApi, 'updateAsset').mockResolvedValue(updated)
     const onAssetUpdated = vi.fn()
     const user = userEvent.setup()
-    render(withAuth(
-      <AssetDetails asset={makeAsset()} onAssetUpdated={onAssetUpdated} onClose={noop} />,
-    ))
+    render(
+      <MemoryRouter>
+        {withAuth(
+          <AssetDetails
+            asset={makeAsset()}
+            onAssetUpdated={onAssetUpdated}
+            onClose={noop}
+          />,
+        )}
+      </MemoryRouter>,
+    )
 
     await user.type(screen.getByLabelText('Serial Number'), '  DS1ZA123  ')
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
@@ -339,14 +464,11 @@ describe('AssetTable', () => {
       user: { ...technicianAuth.user!, role: 'FACULTY' as const, role_label: 'Faculty' },
     }
 
-    const withSerial = renderToString(withAuth(
-      <AssetDetails asset={makeAsset({ serial_number: 'DS1ZA123' })} onAssetUpdated={noop} onClose={noop} />,
+    const withSerial = assetDetailsHtml(
+      makeAsset({ serial_number: 'DS1ZA123' }),
       viewOnly,
-    ))
-    const withoutSerial = renderToString(withAuth(
-      <AssetDetails asset={makeAsset()} onAssetUpdated={noop} onClose={noop} />,
-      viewOnly,
-    ))
+    )
+    const withoutSerial = assetDetailsHtml(makeAsset(), viewOnly)
 
     expect(withSerial).toContain('DS1ZA123')
     expect(withoutSerial).toMatch(/Serial Number<\/dt><dd[^>]*>Not recorded/)
@@ -362,16 +484,7 @@ describe('AssetTable', () => {
       },
     }
 
-    const html = renderToString(
-      withAuth(
-        <AssetDetails
-          asset={makeAsset()}
-          onAssetUpdated={noop}
-          onClose={noop}
-        />,
-        viewOnly,
-      ),
-    )
+    const html = assetDetailsHtml(makeAsset(), viewOnly)
 
     expect(html).not.toContain('Edit information')
   })

@@ -90,6 +90,9 @@ The endpoint permits authenticated active Technicians and Administrators through
 
 Supported query parameters (combined with AND):
 
+- `asset_id`: exact asset primary-key match that returns all lending history
+  for that asset, including returned loans and history for retired or archived
+  assets.
 - `borrower_unb_id`: exact, trimmed UNB ID match that limits results to one
   borrower's full loan history, including active, overdue, and returned loans.
   It is independent of general text search and may be cleared in the Lending UI

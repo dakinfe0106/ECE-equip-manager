@@ -325,6 +325,23 @@ def test_asset_history_includes_active_and_completed_records(
     }
 
 
+def test_asset_history_remains_accessible_after_retirement_and_archive(
+    authenticated_client, maintenance_record
+):
+    Asset.objects.filter(pk=maintenance_record.asset_id).update(
+        status=Asset.Status.RETIRED,
+        is_deleted=True,
+    )
+
+    response = authenticated_client.get(
+        f"/api/maintenance-records/?asset_id={maintenance_record.asset_id}"
+    )
+
+    assert response.status_code == 200
+    assert response.data["count"] == 1
+    assert response.data["results"][0]["maintenance_id"] == maintenance_record.pk
+
+
 def test_missing_record_returns_not_found(authenticated_client):
     response = authenticated_client.get("/api/maintenance-records/9999/")
 

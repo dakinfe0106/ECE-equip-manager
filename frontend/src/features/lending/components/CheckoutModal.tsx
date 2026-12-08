@@ -26,6 +26,7 @@ import BorrowerDamageWarningBadge from '../../borrowers/components/BorrowerDamag
 interface CheckoutModalProps {
   onClose: () => void
   onSuccess: (loan: LoanRecord) => void
+  initialAssetId?: string
 }
 const fieldClassName =
   'mt-[6px] w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:ring-2 focus:ring-primary/15'
@@ -39,6 +40,7 @@ function getLocalToday(): string {
 export default function CheckoutModal({
   onClose,
   onSuccess,
+  initialAssetId = '',
 }: CheckoutModalProps) {
   const dialogRef = useRef<HTMLElement | null>(null)
   const borrowerPickerRef = useRef<HTMLDivElement | null>(null)
@@ -127,6 +129,20 @@ export default function CheckoutModal({
         if (!isCurrent) return
         setAssets(records)
         setAssetsError('')
+        if (initialAssetId) {
+          const preselected = records.find(
+            (asset) =>
+              String(asset.asset_id) === initialAssetId
+              && asset.status === 'Available',
+          )
+          if (preselected) {
+            setSelectedAssetId(String(preselected.asset_id))
+          } else {
+            setErrorMessage(
+              'The selected asset is no longer available for checkout.',
+            )
+          }
+        }
       })
       .catch(() => {
         if (!isCurrent) return
@@ -138,7 +154,7 @@ export default function CheckoutModal({
     return () => {
       isCurrent = false
     }
-  }, [])
+  }, [initialAssetId])
   // Search borrowers through the backend rather than filtering mock data.
   useEffect(() => {
     const controller = new AbortController()

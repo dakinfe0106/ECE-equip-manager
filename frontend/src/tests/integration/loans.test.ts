@@ -16,6 +16,7 @@ const server = setupServer(
     expect(url.searchParams.get('expected_return_to')).toBe('2026-11-30')
     expect(url.searchParams.get('asset_status')).toBe('on_loan')
     expect(url.searchParams.get('borrower_unb_id')).toBe('UNB-0103')
+    expect(url.searchParams.get('asset_id')).toBe('21')
 
     return HttpResponse.json([
       {
@@ -51,6 +52,7 @@ describe('loans API', () => {
       },
       'ECE-021',
       'UNB-0103',
+      '21',
     )
 
     expect(response).toHaveLength(1)

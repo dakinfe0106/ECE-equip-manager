@@ -68,7 +68,8 @@ describe('Technician account route', () => {
       </MemoryRouter>,
     )
     expect(html).toContain('Technician Accounts')
-    expect(html).toContain('Create and deactivate accounts for authorized ECE Shop technicians.')
+    expect(html).toContain('Create, update, and manage access for authorized ECE Shop technicians.')
+    expect(html).toContain('+ Add Technician')
     expect(html).not.toContain('Page not found')
   })
 
@@ -83,6 +84,9 @@ describe('Technician account route', () => {
       </MemoryRouter>,
     )
     expect(html).toContain('Access denied')
-    expect(html).not.toContain('Create and deactivate accounts for authorized ECE Shop technicians.')
+    expect(html).not.toContain(
+      'Create, update, and manage access for authorized ECE Shop technicians.',
+    )
+    expect(html).not.toContain('+ Add Technician')
   })
 })

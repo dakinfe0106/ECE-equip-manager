@@ -103,6 +103,31 @@ describe('Maintenance API client', () => {
     expect(result.results).toEqual([record])
   })
 
+  it('loads maintenance records for one exact asset alongside other filters', async () => {
+    let requestedUrl = ''
+    server.use(http.get(`${apiBaseUrl}/maintenance-records/`, ({ request }) => {
+      requestedUrl = request.url
+      return HttpResponse.json({
+        count: 1,
+        next: null,
+        previous: null,
+        results: [record],
+      })
+    }))
+
+    await fetchMaintenanceRecords({
+      asset_identifier: '',
+      asset_id: '5',
+      status: 'in_progress',
+      maintenance_type: '',
+      priority: '',
+    })
+
+    const query = new URL(requestedUrl).searchParams
+    expect(query.get('asset_id')).toBe('5')
+    expect(query.get('status')).toBe('in_progress')
+  })
+
   it('loads all maintenance history for one asset and active technicians', async () => {
     let historyUrl = ''
     server.use(http.get(`${apiBaseUrl}/maintenance-records/`, ({ request }) => {

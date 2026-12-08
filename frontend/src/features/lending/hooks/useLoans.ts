@@ -26,6 +26,7 @@ export default function useLoans(
   refreshKey = 0,
   borrowerUnbId = '',
   enabled = true,
+  assetId = '',
 ) {
   const requestKey = [
     filters.loanState,
@@ -34,6 +35,7 @@ export default function useLoans(
     filters.assetStatus,
     search,
     borrowerUnbId,
+    assetId,
     refreshKey,
   ].join('|')
 
@@ -48,9 +50,13 @@ export default function useLoans(
 
     let isCurrent = true
 
-    const request = borrowerUnbId
-      ? fetchLoans(filters, search, borrowerUnbId)
-      : fetchLoans(filters, search)
+    const request = borrowerUnbId && assetId
+      ? fetchLoans(filters, search, borrowerUnbId, assetId)
+      : borrowerUnbId
+        ? fetchLoans(filters, search, borrowerUnbId)
+        : assetId
+          ? fetchLoans(filters, search, undefined, assetId)
+          : fetchLoans(filters, search)
 
     request
       .then((response) => {
@@ -75,7 +81,7 @@ export default function useLoans(
     return () => {
       isCurrent = false
     }
-  }, [enabled, filters, search, refreshKey, borrowerUnbId, requestKey])
+  }, [enabled, filters, search, refreshKey, borrowerUnbId, assetId, requestKey])
 
   return {
     loans: state.loans,
