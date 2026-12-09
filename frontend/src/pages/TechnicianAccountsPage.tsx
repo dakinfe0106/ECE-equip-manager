@@ -127,20 +127,136 @@ export default function TechnicianAccountsPage() {
 
   return (
     <section className="mx-auto w-full max-w-[1200px] px-[34px] pt-[34px] pb-[50px] max-[760px]:px-4 max-[760px]:pt-6">
-      <PageIntro title="Technician Accounts" description="Create and deactivate accounts for authorized ECE Shop technicians." actions={<button type="button" onClick={() => { setShowCreate(true); setNotice('') }} className={buttonClassNames.primary}>+ Add Technician</button>} />
+      <PageIntro
+        title="Technician Accounts"
+        description="Create and deactivate accounts for authorized ECE Shop technicians."
+        actions={
+          <button
+            type="button"
+            onClick={() => { setShowCreate(true); setNotice('') }}
+            className={buttonClassNames.primary}
+          >
+            + Add Technician
+          </button>
+        }
+      />
       <Panel>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-          <label className="min-w-[220px] flex-1 text-xs font-medium text-muted">Search technicians<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, username, or email…" className={`${inputClass} mt-1.5 max-w-[440px]`} /></label>
-          <label className="text-xs font-medium text-muted">Status<select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={`${inputClass} mt-1.5 min-w-[150px]`}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
+          <div className="flex w-[min(360px,100%)] items-center gap-2 rounded-lg border border-line bg-page px-[11px] text-subtle focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--color-primary-soft)]">
+            <svg
+              className="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round]"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-4-4" />
+            </svg>
+
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search name, username, or email…"
+              aria-label="Search technicians"
+              className="w-full border-0 bg-transparent py-[9px] text-[11px] text-body outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
+            />
+          </div>
+
+          <label className="text-xs font-medium text-muted">
+            Status
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as typeof status)}
+              className={`${inputClass} mt-1.5 min-w-[150px]`}
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </label>
         </div>
         {notice && <p role="status" className="mx-5 mt-4 rounded-lg bg-success-soft p-3 text-sm text-success">{notice}</p>}
         {actionError && <p role="alert" className="mx-5 mt-4 rounded-lg bg-danger-soft p-3 text-sm text-danger">{actionError}</p>}
-        {loading ? <p role="status" className="p-6 text-sm text-muted">Loading technician accounts…</p> : loadError ? <div className="p-6"><p role="alert" className="text-sm text-danger">{loadError}</p><button type="button" onClick={() => { void loadAccounts() }} className="mt-3 text-sm font-semibold text-primary underline">Try again</button></div> : visible.length === 0 ? <p className="p-8 text-center text-sm text-muted">{accounts.length ? 'No technician accounts match your search.' : 'No technician accounts have been created yet.'}</p> : (
-          <div className="overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead className="bg-page text-[10px] font-bold tracking-wide text-muted uppercase"><tr>{['Name', 'Username', 'Email', 'Role', 'Status', 'Actions'].map((heading) => <th key={heading} className="px-5 py-3">{heading}</th>)}</tr></thead><tbody>{visible.map((account) => <tr key={account.id} className="border-t border-line"><td className="px-5 py-4 font-semibold text-heading">{`${account.first_name} ${account.last_name}`.trim()}</td><td className="px-5 py-4 font-mono text-xs text-body">{account.username}</td><td className="px-5 py-4 text-body">{account.email}</td><td className="px-5 py-4 text-body">Technician</td><td className="px-5 py-4"><Badge tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? 'Active' : 'Inactive'}</Badge></td><td className="px-5 py-4">{account.is_active ? user?.id === account.id ? <span className="text-xs text-muted">Current account</span> : <button type="button" disabled={deactivating === account.id || accounts.filter((item) => item.is_active).length <= 1} title={accounts.filter((item) => item.is_active).length <= 1 ? 'The last active Technician cannot be deactivated.' : 'Deactivate account'} onClick={() => setPendingDeactivation(account)} className="text-xs font-semibold text-danger underline disabled:cursor-not-allowed disabled:opacity-40">{deactivating === account.id ? 'Deactivating…' : 'Deactivate'}</button> : <span className="text-xs text-muted">—</span>}</td></tr>)}</tbody></table></div>
+        {loading ? (
+          <p role="status" className="p-6 text-sm text-muted">Loading technician accounts…</p>
+        ) : loadError ? (
+          <div className="p-6">
+            <p role="alert" className="text-sm text-danger">{loadError}</p>
+            <button type="button" onClick={() => { void loadAccounts() }} className="mt-3 text-sm font-semibold text-primary underline">Try again</button>
+          </div>
+        ) : visible.length === 0 ? (
+          <p className="p-8 text-center text-sm text-muted">
+            {accounts.length ? 'No technician accounts match your search.' : 'No technician accounts have been created yet.'}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="bg-page text-[10px] font-bold tracking-wide text-muted uppercase">
+                <tr>
+                  {['Name', 'Username', 'Email', 'Role', 'Status', 'Actions'].map((heading) => (
+                    <th key={heading} className="px-5 py-3">{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((account) => (
+                  <tr key={account.id} className="border-t border-line">
+                    <td className="px-5 py-4 font-semibold text-heading">{`${account.first_name} ${account.last_name}`.trim()}</td>
+                    <td className="px-5 py-4 font-mono text-xs text-body">{account.username}</td>
+                    <td className="px-5 py-4 text-body">{account.email}</td>
+                    <td className="px-5 py-4 text-body">Technician</td>
+                    <td className="px-5 py-4">
+                      <Badge tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? 'Active' : 'Inactive'}</Badge>
+                    </td>
+                    <td className="px-5 py-4">
+                      {account.is_active ? (
+                        user?.id === account.id ? (
+                          <span className="text-xs text-muted">Current account</span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={deactivating === account.id || accounts.filter((item) => item.is_active).length <= 1}
+                            title={accounts.filter((item) => item.is_active).length <= 1 ? 'The last active Technician cannot be deactivated.' : 'Deactivate account'}
+                            onClick={() => setPendingDeactivation(account)}
+                            className="text-xs font-semibold text-danger underline disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {deactivating === account.id ? 'Deactivating…' : 'Deactivate'}
+                          </button>
+                        )
+                      ) : (
+                        <span className="text-xs text-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Panel>
-      {pendingDeactivation && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"><section role="alertdialog" aria-modal="true" aria-labelledby="deactivate-title" className="w-[min(440px,calc(100vw-40px))] rounded-xl border border-line bg-white p-6 shadow-2xl"><h2 id="deactivate-title" className="text-base font-semibold text-heading">Deactivate technician account?</h2><p className="mt-2 text-sm text-muted">{pendingDeactivation.first_name} {pendingDeactivation.last_name} will no longer be able to sign in. Historical lending and maintenance records will be preserved.</p>{actionError && <p role="alert" className="mt-3 text-sm text-danger">{actionError}</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" disabled={deactivating !== null} onClick={() => setPendingDeactivation(null)} className="rounded-lg border border-input px-4 py-2 text-sm font-semibold text-body">Cancel</button><button type="button" disabled={deactivating !== null} onClick={() => { void deactivate(pendingDeactivation).then((succeeded) => { if (succeeded) setPendingDeactivation(null) }) }} className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{deactivating === pendingDeactivation.id ? 'Deactivating…' : 'Deactivate account'}</button></div></section></div>}
-      {showCreate && <AddTechnicianDialog onClose={() => setShowCreate(false)} onCreated={(account) => { setAccounts((current) => [...current, account].sort((a, b) => `${a.first_name} ${a.last_name} ${a.username}`.localeCompare(`${b.first_name} ${b.last_name} ${b.username}`))); setShowCreate(false); setNotice(`${account.username} was created successfully.`) }} />}
+      {pendingDeactivation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="deactivate-title" className="w-[min(440px,calc(100vw-40px))] rounded-xl border border-line bg-white p-6 shadow-2xl">
+            <h2 id="deactivate-title" className="text-base font-semibold text-heading">Deactivate technician account?</h2>
+            <p className="mt-2 text-sm text-muted">{pendingDeactivation.first_name} {pendingDeactivation.last_name} will no longer be able to sign in. Historical lending and maintenance records will be preserved.</p>
+            {actionError && <p role="alert" className="mt-3 text-sm text-danger">{actionError}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={deactivating !== null} onClick={() => setPendingDeactivation(null)} className="rounded-lg border border-input px-4 py-2 text-sm font-semibold text-body">Cancel</button>
+              <button type="button" disabled={deactivating !== null} onClick={() => { void deactivate(pendingDeactivation).then((succeeded) => { if (succeeded) setPendingDeactivation(null) }) }} className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{deactivating === pendingDeactivation.id ? 'Deactivating…' : 'Deactivate account'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {showCreate && (
+        <AddTechnicianDialog
+          onClose={() => setShowCreate(false)}
+          onCreated={(account) => {
+            setAccounts((current) => [...current, account].sort((a, b) => `${a.first_name} ${a.last_name} ${a.username}`.localeCompare(`${b.first_name} ${b.last_name} ${b.username}`)))
+            setShowCreate(false)
+            setNotice(`${account.username} was created successfully.`)
+          }}
+        />
+      )}
     </section>
   )
 }

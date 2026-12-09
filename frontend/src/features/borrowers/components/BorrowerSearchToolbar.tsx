@@ -87,21 +87,19 @@ export default function BorrowerSearchToolbar({
   }
 
   return (
-    <div
-      className="relative z-20 border-b border-divider px-[17px] py-[10px]"
-    >
+    <div className="relative z-20 border-b border-divider px-[17px] py-[10px]">
       <form
         role="search"
         onSubmit={onSearch}
         noValidate
-        className="flex items-center gap-2 max-[520px]:flex-col max-[520px]:items-stretch"
+        className="flex items-center justify-between gap-2 max-[520px]:flex-col max-[520px]:items-stretch"
       >
         <label htmlFor="borrower-search" className="sr-only">
           Search borrowers
         </label>
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-page px-[11px] text-subtle focus-within:border-primary">
+        <div className="flex w-[min(360px,100%)] items-center gap-2 rounded-lg border border-line bg-page px-[11px] text-subtle focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--color-primary-soft)]">
           <svg
-            className="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.8]"
+            className="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round]"
             viewBox="0 0 24 24"
             aria-hidden="true"
           >
@@ -112,7 +110,7 @@ export default function BorrowerSearchToolbar({
             id="borrower-search"
             name="search"
             type="search"
-            className="w-full border-0 bg-transparent py-[9px] text-[12px] text-body outline-none"
+            className="w-full border-0 bg-transparent py-[9px] text-[11px] text-body outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
             value={search}
             placeholder="Search name, username, or UNB ID..."
             disabled={isLoading}
@@ -120,11 +118,7 @@ export default function BorrowerSearchToolbar({
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="min-h-9 rounded-lg bg-primary px-4 text-[11px] font-semibold text-white hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50 max-[520px]:w-full"
-        >
+        <button type="submit" disabled={isLoading} className="sr-only">
           Search
         </button>
 
