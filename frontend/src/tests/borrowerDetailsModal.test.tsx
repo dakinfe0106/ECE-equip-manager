@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BorrowerRequestError } from '../features/borrowers/api'
 import BorrowerDetailsModal from '../features/borrowers/components/BorrowerDetailsModal'
 import type { BorrowerDetailsViewModel } from '../features/borrowers/types'
 
@@ -10,23 +11,12 @@ const borrower: BorrowerDetailsViewModel = {
   borrower_id: 42,
   borrower_name: 'Jordan Smith',
   unb_id: '0000142',
-  standing: 'Overdue',
-  certifications: ['Lab Safety', 'Electrical'],
-  active_loans: [
-    {
-      loan_id: 5,
-      equipment_name: 'Oscilloscope',
-      asset_identifier: 'ECE-OSC-005',
-      checkout_date: '2026-10-01',
-      expected_return_date: '2026-10-15',
-    },
-  ],
-  overdue_equipment: [
-    {
-      equipment_name: 'Thermal Camera',
-      asset_identifier: 'ECE-CAM-002',
-      expected_return_date: '2026-10-20',
-    },
+  eligibility_status: 'unavailable',
+  standing: 'overdue',
+  active_loans_count: 1,
+  certifications: [
+    { certification_id: 1, name: 'Lab Safety' },
+    { certification_id: 2, name: 'Electrical' },
   ],
   negligent_damage_flag: true,
 }
@@ -36,7 +26,7 @@ afterEach(() => {
 })
 
 describe('BorrowerDetailsModal', () => {
-  it('renders supplied borrower information including eligibility status', () => {
+  it('renders backend-derived eligibility, standing, and active-loan count', () => {
     render(
       <BorrowerDetailsModal
         borrower={borrower}
@@ -49,13 +39,12 @@ describe('BorrowerDetailsModal', () => {
     expect(screen.getByRole('dialog', { name: 'Jordan Smith' })).toBeTruthy()
     expect(screen.getByText(/Borrower details · UNB ID 0000142/)).toBeTruthy()
     expect(screen.getByText('0000142')).toBeTruthy()
-    expect(screen.getAllByText('Overdue')).toHaveLength(2)
-    expect(screen.getByText('Lab Safety, Electrical')).toBeTruthy()
-    expect(screen.getByText('Eligibility Status *')).toBeTruthy()
-    expect(screen.getByText('Oscilloscope')).toBeTruthy()
-    expect(screen.getByText('ECE-OSC-005')).toBeTruthy()
-    expect(screen.getByText('Thermal Camera')).toBeTruthy()
-    expect(screen.getByText('Flag recorded')).toBeTruthy()
+    expect(screen.getByText('Overdue')).toBeTruthy()
+    expect(screen.getByText('Unavailable')).toBeTruthy()
+    expect(screen.getByText('1', { exact: true })).toBeTruthy()
+    expect(screen.getByText('Eligibility is provisional. Certifications are not yet verified.')).toBeTruthy()
+    expect(screen.queryByText(/equipment/i)).toBeNull()
+    expect(screen.queryByText(/Legacy negligent damage indicator|Flag recorded|No flag recorded/)).toBeNull()
     expect(screen.getByRole('button', { name: /View Borrowing Records/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Manage Damage Flags' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeTruthy()
@@ -68,8 +57,6 @@ describe('BorrowerDetailsModal', () => {
           borrower_id: 42,
           borrower_name: 'Jordan Smith',
           unb_id: '0000142',
-          active_loans: [],
-          overdue_equipment: [],
           negligent_damage_flag: false,
         }}
         onClose={() => {}}
@@ -78,26 +65,23 @@ describe('BorrowerDetailsModal', () => {
       />,
     )
 
-    expect(screen.getAllByText('Standing unavailable')).toHaveLength(2)
-    expect(screen.getByText('Certification information unavailable.')).toBeTruthy()
-    expect(screen.getByText('No active loans.')).toBeTruthy()
-    expect(screen.getByText('No overdue equipment.')).toBeTruthy()
-    expect(screen.getByText('No flag recorded')).toBeTruthy()
-    expect(screen.getByText('Eligibility Status *')).toBeTruthy()
+    expect(screen.getByText('Standing unavailable')).toBeTruthy()
+    expect(screen.getByText('Eligibility status unavailable.')).toBeTruthy()
+    expect(screen.getByText('Active loan count unavailable.')).toBeTruthy()
+    expect(screen.queryByText(/certification record|overdue equipment|Flag recorded|No flag recorded/i)).toBeNull()
   })
 
-  it('distinguishes an empty certification list from unavailable information', () => {
+  it('does not present certification records or loan details that the backend does not provide', () => {
     render(
       <BorrowerDetailsModal
-        borrower={{ ...borrower, certifications: [] }}
+        borrower={borrower}
         onClose={() => {}}
         onViewBorrowingRecords={() => {}}
         onManageDamageFlags={() => {}}
       />,
     )
 
-    expect(screen.getByText('No certifications recorded.')).toBeTruthy()
-    expect(screen.queryByText('Certification information unavailable.')).toBeNull()
+    expect(screen.queryByText(/certification record|Oscilloscope|Thermal Camera/i)).toBeNull()
   })
 
   it('passes the borrower ID to each integration callback', async () => {
@@ -144,7 +128,7 @@ describe('BorrowerDetailsModal', () => {
     expect(closeButton.className).toContain('text-[#637083]')
     expect(closeButton.className).toContain('hover:bg-[#eef2f7]')
     expect(closeButton.closest('[role="dialog"]')?.parentElement?.className).toContain('p-5')
-    expect(closeButton.closest('[role="dialog"]')?.parentElement?.className).toContain('backdrop-blur-[2px]')
+    expect(closeButton.closest('[role="dialog"]')?.parentElement?.className).not.toContain('backdrop-blur')
     expect(screen.getByRole('dialog').querySelector('footer')?.className).toContain('min-h-[70px]')
 
     const saveButton = screen.getByRole('button', { name: 'Save Changes' })
@@ -194,7 +178,7 @@ describe('BorrowerDetailsModal', () => {
     expect(saveButton.disabled).toBe(true)
   })
 
-  it('enables the Save Changes button when first name is edited and triggers onSave successfully', async () => {
+  it('edits a full multi-part borrower name without splitting it', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn().mockResolvedValue(undefined)
 
@@ -207,25 +191,25 @@ describe('BorrowerDetailsModal', () => {
       />,
     )
 
-    const firstNameInput = screen.getByRole('textbox', { name: /First name/i })
+    const borrowerNameInput = screen.getByRole('textbox', { name: /Borrower Name/i })
     const saveButton = screen.getByRole('button', { name: 'Save Changes' }) as HTMLButtonElement
 
     expect(saveButton.disabled).toBe(true)
 
-    await user.clear(firstNameInput)
-    await user.type(firstNameInput, 'Jonathan')
+    await user.clear(borrowerNameInput)
+    await user.type(borrowerNameInput, 'Jonathan van der Meer')
 
     expect(saveButton.disabled).toBe(false)
 
     await user.click(saveButton)
 
     expect(onSave).toHaveBeenCalledOnce()
-    expect(onSave).toHaveBeenCalledWith({ first_name: 'Jonathan' })
+    expect(onSave).toHaveBeenCalledWith({ display_name: 'Jonathan van der Meer' })
     expect(await screen.findByText('Borrower updated')).toBeTruthy()
     expect(screen.getByText('Your changes have been saved successfully.')).toBeTruthy()
   })
 
-  it('displays an error and prevents saving if the first name is empty or whitespace', async () => {
+  it('displays an error and prevents saving if the borrower name is empty or whitespace', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
 
@@ -238,14 +222,14 @@ describe('BorrowerDetailsModal', () => {
       />,
     )
 
-    const firstNameInput = screen.getByRole('textbox', { name: /First name/i })
+    const borrowerNameInput = screen.getByRole('textbox', { name: /Borrower Name/i })
     const saveButton = screen.getByRole('button', { name: 'Save Changes' })
 
-    await user.clear(firstNameInput)
-    await user.type(firstNameInput, '   ')
+    await user.clear(borrowerNameInput)
+    await user.type(borrowerNameInput, '   ')
     await user.click(saveButton)
 
-    expect(screen.getByText('Enter a first name.')).toBeTruthy()
+    expect(screen.getByText('Enter a borrower name.')).toBeTruthy()
     expect(onSave).not.toHaveBeenCalled()
   })
 
@@ -262,14 +246,36 @@ describe('BorrowerDetailsModal', () => {
       />,
     )
 
-    const firstNameInput = screen.getByRole('textbox', { name: /First name/i })
+    const borrowerNameInput = screen.getByRole('textbox', { name: /Borrower Name/i })
     const saveButton = screen.getByRole('button', { name: 'Save Changes' })
 
-    await user.clear(firstNameInput)
-    await user.type(firstNameInput, 'Jonathan')
+    await user.clear(borrowerNameInput)
+    await user.type(borrowerNameInput, 'Jonathan')
     await user.click(saveButton)
 
     expect(await screen.findByText('Network error while updating.')).toBeTruthy()
     expect(screen.queryByText('Your changes have been saved successfully.')).toBeNull()
+  })
+
+  it('displays backend validation errors when saving fails', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockRejectedValue(new BorrowerRequestError(400, {
+      display_name: ['Enter a valid borrower name.'],
+    }))
+
+    render(
+      <BorrowerDetailsModal
+        borrower={borrower}
+        onClose={() => {}}
+        onManageDamageFlags={() => {}}
+        onSave={onSave}
+      />,
+    )
+
+    await user.clear(screen.getByRole('textbox', { name: /Borrower Name/i }))
+    await user.type(screen.getByRole('textbox', { name: /Borrower Name/i }), 'Jordan Smith Updated')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    expect(await screen.findByText('Enter a valid borrower name.')).toBeTruthy()
   })
 })

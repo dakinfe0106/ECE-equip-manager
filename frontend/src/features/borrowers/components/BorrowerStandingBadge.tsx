@@ -1,35 +1,44 @@
-import type { BorrowerStanding } from '../types'
+import Badge, { type BadgeTone } from '../../../components/ui/Badge'
+import type { BorrowerEligibilityStatus, BorrowerListStanding } from '../types'
 
 interface BorrowerStandingBadgeProps {
-  standing?: BorrowerStanding
+  standing?: BorrowerListStanding
+  eligibilityStatus?: BorrowerEligibilityStatus
 }
 
-const standingClasses: Record<BorrowerStanding, string> = {
-  Good: 'bg-success-soft text-success',
-  Overdue: 'bg-danger-soft text-danger',
-  'Damage flag': 'bg-danger-soft text-danger',
+const standingTones: Record<BorrowerListStanding, BadgeTone> = {
+  good_standing: 'success',
+  first_warning: 'warning',
+  final_warning: 'danger',
+  restricted: 'danger',
+  overdue: 'danger',
+  not_available: 'neutral',
 }
 
-const labels: Record<BorrowerStanding, string> = {
-  Good: 'Good',
-  Overdue: 'Overdue',
-  'Damage flag': 'Damage flag',
+const standingLabels: Record<BorrowerListStanding, string> = {
+  good_standing: 'Good Standing',
+  first_warning: 'First Warning',
+  final_warning: 'Final Warning',
+  restricted: 'Restricted',
+  overdue: 'Overdue',
+  not_available: 'Standing unavailable',
 }
 
-export default function BorrowerStandingBadge({ standing }: BorrowerStandingBadgeProps) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {standing ? (
-        <span
-          className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold ${standingClasses[standing]}`}
-        >
-          {labels[standing]}
-        </span>
-      ) : (
-        <span className="inline-flex items-center rounded-full bg-neutral-soft px-2.5 py-1 text-[10px] font-semibold text-neutral">
-          Standing unavailable
-        </span>
-      )}
-    </div>
-  )
+const eligibilityBadges: Record<BorrowerEligibilityStatus, { label: string; tone: BadgeTone }> = {
+  eligible: { label: 'Eligible', tone: 'success' },
+  ineligible: { label: 'Ineligible', tone: 'danger' },
+  unavailable: { label: 'Unavailable', tone: 'neutral' },
+}
+
+export default function BorrowerStandingBadge({
+  standing,
+  eligibilityStatus,
+}: BorrowerStandingBadgeProps) {
+  if (eligibilityStatus) {
+    const badge = eligibilityBadges[eligibilityStatus]
+    return <Badge tone={badge.tone}>{badge.label}</Badge>
+  }
+
+  const resolvedStanding = standing ?? 'not_available'
+  return <Badge tone={standingTones[resolvedStanding]}>{standingLabels[resolvedStanding]}</Badge>
 }

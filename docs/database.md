@@ -12,8 +12,9 @@
 - String normalization:
   - Every entry point (API, Django admin, services, and imports) trims leading and trailing whitespace before saving.
   - Required strings must be nonempty after trimming. A database check constraint rejects empty or untrimmed values as the final guard.
-  - Optional strings (`EquipmentType.description`, `Borrower.last_name`) are trimmed on input and may be empty.
+  - Optional strings (`EquipmentType.description`, `Borrower.display_name`, `Borrower.last_name`, `Asset.serial_number`) are trimmed on input and may be empty.
   - Values keep the case they were entered in. Where a column is unique ignoring case, a unique constraint on `Lower(<column>)` enforces it.
+  - Category and equipment type names are compared by a name key: lowercase letters and digits only, minus one trailing `s` (`Multi-meters`, `multimeter`, and `Multimeter` all match). The key is stored in `name_key`; the name keeps its spelling.
   - Application validation produces user-facing errors; constraints are the final guard. See [Backend.md](Backend.md#models) for the implementation pattern.
 - `NULL` is only allowed where explicitly marked **Yes**.
 - `is_deleted` defaults to `False`; soft-deleted records remain in storage and should be excluded from normal active lists and new operations.
@@ -28,7 +29,8 @@
 | Column      | Type         | Nullable | Constraints/default                                              |
 | ----------- | ------------ | -------- | ---------------------------------------------------------------- |
 | category_id | int          | No       | PK                                                               |
-| name        | varchar(255) | No       | Trimmed, nonempty; unique ignoring case, including soft-deleted |
+| name        | varchar(255) | No       | Trimmed, nonempty; spelling kept as entered                      |
+| name_key    | varchar(255) | No       | Generated from `name` (section 1); nonempty; unique, including soft-deleted |
 | is_deleted  | boolean      | No       | Default `False`                                                  |
 
 ### EquipmentType
@@ -37,7 +39,8 @@
 | ----------- | ------------ | -------- | -------------------------------------------------------------------------------- |
 | type_id     | int          | No       | PK                                                                               |
 | category_id | int          | No       | FK → Category.category_id (`PROTECT`)                                                     |
-| name        | varchar(255) | No       | Trimmed, nonempty; unique within category ignoring case, including soft-deleted |
+| name        | varchar(255) | No       | Trimmed, nonempty; spelling kept as entered                                      |
+| name_key    | varchar(255) | No       | Generated from `name` (section 1); nonempty; unique within category, including soft-deleted |
 | description | text         | No       | Default empty string `""`; trimmed                                               |
 | is_deleted  | boolean      | No       | Default `False`                                                                  |
 
@@ -47,13 +50,16 @@
 | ---------------- | ------------ | -------- | ----------------------------------------------------------- |
 | asset_id         | int          | No       | PK                                                          |
 | type_id          | int          | No       | FK → EquipmentType.type_id (`PROTECT`)                           |
-| asset_identifier | varchar(100) | No       | Trimmed, nonempty; globally unique ignoring case (`SHOP-001` and `shop-001` are the same ID), including soft-deleted |
+| asset_identifier | varchar(100) | No       | Generated on creation and never changed; trimmed, nonempty; globally unique ignoring case (`SHOP-001` and `shop-001` are the same ID), including soft-deleted |
 | name             | varchar(255) | No       | Trimmed, nonempty                                           |
+| serial_number    | varchar(100) | No       | Default empty string `""` (optional input); trimmed; not unique |
 | acquisition_date | date         | **Yes**  | Optional for imported/older assets                          |
 | status           | varchar(20)  | No       | Default `Available`; choices below                          |
 | is_deleted       | boolean      | No       | Default `False`                                             |
 
 **Asset statuses:** `Available`, `On_Loan`, `Under_Maintenance`, `Retired`.
+
+**Generated Asset IDs:** every new asset, whether created through the API, Django admin, or an import, gets the next ID from the PostgreSQL sequence `inventory_asset_identifier_seq`, formatted as `EMS-` followed by at least six digits (`EMS-000123`). A number whose ID already exists, ignoring case, is skipped. Users cannot enter or change Asset IDs. IDs created before generation existed keep their values.
 
 Asset ID search trims surrounding whitespace and matches identifiers by case-insensitive substring. A full identifier returns its matching asset. Asset results are paginated at 20 per page. Results exclude assets whose asset, equipment type, or category is soft-deleted.
 
@@ -62,12 +68,46 @@ Asset ID search trims surrounding whitespace and matches identifiers by case-ins
 | Column                | Type         | Nullable | Constraints/default                                  |
 | --------------------- | ------------ | -------- | ---------------------------------------------------- |
 | borrower_id           | int          | No       | PK                                                   |
-| first_name            | varchar(255) | No       | Trimmed, nonempty                                    |
+| display_name          | varchar(255) | No       | Default empty string `""`; trimmed; additive migration 0006 |
+| first_name            | varchar(255) | No       | Trimmed; may be empty only for annual-list enrollment |
 | last_name             | varchar(255) | No       | Default empty string `""` (optional input); trimmed  |
 | unb_id                | varchar(100) | No       | Trimmed, nonempty; unique within Borrower            |
 | negligent_damage_flag | boolean      | No       | Default `False`; retained legacy indicator, separate from incident history |
-| is_manual_enrollment  | boolean      | No       | Default `False`; `True` when registered manually via the UI/API rather than annual import |
+| is_manual_enrollment  | boolean      | No       | Default `True`; `False` when created by annual-list import |
 | is_deleted            | boolean      | No       | Default `False`                                      |
+
+`unb_id` is the annual-list matching key. The effective borrower name uses
+`display_name` when nonempty, otherwise the combined legacy first and last
+names, otherwise the most recently imported username. `display_name` is added
+without a backfill, preserving existing names. New manual registrations save
+the whole unsplit display name in both `display_name` and the legacy
+`first_name` field (with an empty `last_name`) for compatibility; editing the
+display name does not rewrite existing first/last values. Older API clients
+may continue to provide `first_name` and `last_name`. Import stores each listed
+`Username` on the annual-list entry rather than overwriting any borrower name.
+An annual-imported borrower can have blank first and last names and display
+name; the UI falls back to the imported username. A manually registered
+borrower is not authorized unless their UNB ID appears in the current annual
+list.
+
+### AnnualBorrowerRoster
+
+| Column                    | Type      | Nullable | Constraints/default |
+| ------------------------- | --------- | -------- | ------------------- |
+| annual_borrower_roster_id | int       | No       | PK |
+| year                      | smallint  | No       | Unique four-digit annual-list identifier |
+| imported_at               | timestamp | No       | Server-generated |
+| imported_by               | bigint    | No       | FK → `settings.AUTH_USER_MODEL` (`PROTECT`) |
+| is_current                | boolean   | No       | Default `True`; at most one current roster |
+
+### AnnualBorrowerRosterEntry
+
+| Column                         | Type         | Nullable | Constraints/default |
+| ------------------------------ | ------------ | -------- | ------------------- |
+| annual_borrower_roster_entry_id | int          | No       | PK |
+| annual_roster_id                | int          | No       | FK → AnnualBorrowerRoster (`PROTECT`) |
+| borrower_id                     | int          | No       | FK → Borrower (`PROTECT`); unique per roster |
+| username                        | varchar(255) | No       | Trimmed, nonempty; imported username kept separately from borrower names |
 
 ### DamageFlag
 
@@ -88,7 +128,7 @@ Asset ID search trims surrounding whitespace and matches identifiers by case-ins
 | resolved_at        | timestamp    | **Yes**  | Required when resolved |
 | resolution_reason  | varchar(1000)| No       | Empty while unresolved; trimmed, nonempty when resolved |
 
-Only a technician-confirmed reviewed negligent incident can be recorded. Damaged returns do not automatically create incidents. Resolution preserves the incident row and requires the authenticated technician and a reason.
+Only a technician-confirmed reviewed negligent incident can be recorded. Damaged returns do not automatically create incidents. Resolution preserves the incident row and requires an authenticated Technician or Administrator and a reason; the resolver is recorded from the authenticated request and cannot be supplied by the client.
 
 ### DamageFlagEditAudit
 
@@ -104,6 +144,8 @@ Each persisted edit creates an audit row in the same transaction as the incident
 
 ### Certification
 
+Implemented in `inventory` migration `0004_certification`.
+
 | Column | Type         | Nullable | Constraints/default                     |
 | ------ | ------------ | -------- | --------------------------------------- |
 | certification_id | int          | No       | PK                                      |
@@ -111,14 +153,20 @@ Each persisted edit creates an audit row in the same transaction as the incident
 
 ### BorrowerCertification
 
+Implemented in `lending` migration `0005_borrower_certification`.
+
 | Column           | Type   | Nullable | Constraints/default                |
 | ---------------- | ------ | -------- | ---------------------------------- |
 | borrower_id      | int    | No       | FK → Borrower.borrower_id (`PROTECT`)       |
 | certification_id | int    | No       | FK → Certification.certification_id (`PROTECT`)  |
 
 **Key:** composite primary key `(borrower_id, certification_id)`.
+The schema has no expiry column, so an assignment stays until a technician
+removes it. Issue #104's optional expiry date is not implemented.
 
 ### TypeCertification
+
+Implemented in `inventory` migration `0005_equipment_type_certifications`.
 
 | Column           | Type   | Nullable | Constraints/default                |
 | ---------------- | ------ | -------- | ---------------------------------- |
@@ -208,7 +256,7 @@ Expired rows are removed by `python manage.py prune_expired_login_windows`; depl
 
 ### Checkout and return
 
-1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ now enforces borrower overdue and damage standing during checkout. Certification checks remain pending because Certification, BorrowerCertification, and TypeCertification exist only in this specification, not in implemented models. Unexpired-certification verification for Issue #113 also needs an agreed expiry model; the current convention specifies no automatic expiry.
+1. The agreed checkout policy requires an active, non-soft-deleted borrower with fewer than three unresolved reviewed damage incidents and no overdue open loans; the borrower must have every certification required by the equipment type. The incident-based damage rule is implemented by the borrower detail and damage-flag APIs. POST /api/loans/ enforces borrower overdue and damage standing during checkout. Certification, TypeCertification and BorrowerCertification are implemented; certification-based checkout checks remain pending. Issue #104's optional expiry date is not implemented because the schema has no expiry column.
 2. The asset, its equipment type, and its category must not be soft-deleted. An asset must be `Available` to be checked out; `Retired` assets require explicit reactivation first.
 3. Checkout creates a Loan and sets Asset.status = `On_Loan` in a single database transaction. Returning it records the return date and condition atomically with the asset status. Intact returns set `Available`. Damaged returns set `Under_Maintenance` and hand off to maintenance-record creation.
 4. A borrower who later becomes ineligible may keep and return an existing loan, but may not start new loans.
@@ -225,7 +273,7 @@ is required.
 
 1. Record a damage incident only after a technician has reviewed and confirmed negligent damage. A damaged return alone is not evidence of negligence and never creates a flag automatically.
 2. Damage warning level is based only on reviewed incidents with unresolved status: zero is no warning, one is a first warning, two is a final warning, and three or more is damage-ineligible. Resolved incidents remain in history but do not count.
-3. Damage-based eligibility is true only when fewer than three reviewed incidents are unresolved. Overall checkout eligibility also requires no overdue open loans; overdue and damage checks are enforced during checkout, but borrower detail still reports damage-based eligibility only and certification verification remains pending.
+3. Provisional borrower eligibility under currently implemented rules requires current annual-list authorization, no overdue open loans, and fewer than three unresolved reviewed incidents. Missing authorization, overdue loans, or three or more such incidents make the borrower ineligible. An unknown required input makes status unavailable. Checkout enforces the same annual authorization, overdue, and damage restrictions. Certification verification remains pending, so provisional `Eligible` does not confirm that a borrower holds required equipment certifications.
 4. `Borrower.negligent_damage_flag` remains a separate legacy indicator. It is not incident history and is not used to calculate counts, warning levels, or eligibility. Existing values are not migrated into incident rows.
 5. Editing corrects the existing incident without changing its borrower, identity, review state, or resolution status. The backend records the authenticated editor, server timestamp, and changed field names. Resolving requires a reason and preserves the incident history.
 
@@ -238,7 +286,7 @@ is required.
 
 ### Naming, deletion, and restoration
 
-1. Trim whitespace from all string input as described in section 1. Uniqueness for category, equipment type, and certification names and for asset IDs is case-insensitive. Name and identifier reservations continue across soft deletion.
+1. Trim whitespace from all string input as described in section 1. Category and equipment type names are unique by name key (section 1); certification names and asset IDs are unique ignoring case. A rejected name reports the existing record's name and whether it is archived. Name and identifier reservations continue across soft deletion.
 2. Soft-delete `Category`, `EquipmentType`, `Asset`, `Borrower`, and `SystemUser`; do not cascade soft-deletion through related tables.
 3. Prevent deletion of a category with active dependent equipment types, an equipment type with active dependent assets, or an asset with an open loan or maintenance record. Deactivated/soft-deleted records are unavailable for new operations, but existing transaction history stays accessible to authorized users.
 4. Restore an existing record by clearing `is_deleted`, not by inserting a duplicate. `Certification` and join-table associations are not part of the general soft-delete workflow; changes to them must be deliberate and preserve transaction-related semantics.
@@ -246,7 +294,33 @@ is required.
 
 ### Import, reporting, retention
 
-- Spreadsheet imports initialize inventory and eligible borrowers. Reject conflicts with existing identifiers or normalized names, report problematic rows, and allow correction and re-import; never overwrite silently.
+- Annual borrower authorization is imported through `POST /api/borrowers/annual-import/`.
+  Technician and Administrator roles may upload comma-separated `.txt` or `.csv`
+  files with the exact header `ID,Username,Year`. IDs match `Borrower.unb_id`;
+  usernames are stored on roster entries and borrower names are not overwritten.
+  Duplicate IDs in a file, malformed rows, mixed years, invalid years, and listed
+  soft-deleted borrowers reject the entire upload with row/file errors. Duplicate
+  usernames and names are allowed. A successful same-year upload replaces that
+  year's roster; a newer year becomes current and deauthorizes omitted borrowers.
+  Older years are rejected. The current authorization remains in effect until a
+  successful replacement. Existing borrowers, loans, damage records, and prior
+  year roster history are preserved. Same-year replacement updates that year's
+  entries, including imported usernames. Successful import responses retain the
+  reconciliation summary and include derived borrower lists for newly
+  enrolled/newly authorized borrowers, deauthorized borrowers, and deauthorized
+  borrowers with open loans; these details are calculated from existing roster
+  and loan data and require no additional persistence.
+- Borrower-list eligibility is provisional under current rules. A borrower is
+  `Eligible` with current annual authorization, no overdue open loans, and fewer
+  than three unresolved reviewed damage incidents. Missing current authorization,
+  overdue loans, or three or more such incidents result in `Ineligible`;
+  `Unavailable` is reserved for a required per-borrower input that is unknown
+  when no known restriction already makes the borrower ineligible.
+  Certification data and verification are pending client input; no certification
+  records or expiry rules are inferred, and `Eligible` does not assert that
+  required equipment certifications are held. Checkout continues to enforce
+  current annual authorization and existing overdue/damage restrictions.
+- Inventory spreadsheet imports add only. A row's category is its Category cell, or the sheet name when the sheet has no Category column. Matching categories and types (by name key) are reused; assets already in inventory (same category, type, name, acquisition date and serial number) are counted and skipped; problematic rows are rejected and reported. Existing records are never changed. In Repair or Under maintenance rows open a Repair record for the chosen technician; On loan rows are imported as Available and listed for checkout. Asset IDs in the file are ignored; new assets get generated IDs.
 - Preserve lending and maintenance history for availability, utilization, borrowing, and borrower analytics. Derive overdue status from open loans whose expected return date is before today's date.
 - Availability analytics counts non-deleted assets by current status, including Retired. Utilization counts loans per asset and measures each loan from checkout through its actual return date, or through `timezone.localdate()` for an open loan. Borrowing and borrower activity filters use the loan's checkout year; completed, active, overdue, and return-condition counts derive from each loan's current return fields. Historical borrower rows remain reportable after borrower soft deletion.
 - **Current development policy:** retain records indefinitely; no automatic purging or archival. **Production caveat:** project sponsor must review retention/disposal and personal information handling for RTIPPA compliance before real deployment. Indefinite retention is not itself a compliance determination.
@@ -260,7 +334,7 @@ Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only a
 
 - Implement the model fields and constraints above, including check constraints on date ordering and loan return completeness; use Django `TextChoices` for enumerated fields, storing the values exactly as listed above.
 - Declare each primary key with the name shown in section 2, for example `category_id = models.AutoField(primary_key=True)`. Join models use `models.CompositePrimaryKey` on their two foreign keys.
-- For required strings, add a `CheckConstraint` that rejects empty or untrimmed values. For case-insensitive names, add a `UniqueConstraint` on `Lower('name')` (with `category` for `EquipmentType`). Unique constraints on soft-deletable tables have no condition, so deleted rows keep their names reserved.
+- For required strings, add a `CheckConstraint` that rejects empty or untrimmed values. For Category and EquipmentType, add a `UniqueConstraint` on `name_key` (with `category` for `EquipmentType`) and a check that it is nonempty. For other case-insensitive values, add a `UniqueConstraint` on `Lower(<column>)`. Unique constraints on soft-deletable tables have no condition, so deleted rows keep their names reserved.
 - PostgreSQL conditional `UniqueConstraint` protects active loan and maintenance records. Database constraints do not replace application validation or transactional state transitions.
 - Inspect existing models, migrations, and data before adding constraints; reconcile duplicate names, duplicate IDs, open transactions, and invalid dates before applying them. Never rewrite already-shared migration history casually.
 - Migration changes require accompanying updates to this file and tests for uniqueness, invalid states, restoration, and concurrent checkout/maintenance actions.

@@ -29,6 +29,11 @@ urlpatterns = [
     path("loans/export/", LendingRecordsExport.as_view(), name="loan-export"),
     path("loans/<int:pk>/", views.LoanDetail.as_view(), name="loan-detail"),
     path("loans/<int:pk>/return/", views.LoanReturn.as_view(), name="loan-return"),
+    path(
+        "borrowers/annual-import/",
+        views.AnnualBorrowerRosterImport.as_view(),
+        name="borrower-annual-import",
+    ),
     path("borrowers/", views.BorrowerList.as_view(), name="borrower-list"),
     path(
         "borrowers/<int:pk>/damage-flags/",
