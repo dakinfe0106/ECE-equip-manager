@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import PageIntro from '../components/ui/PageIntro'
 import Panel from '../components/ui/Panel'
@@ -47,13 +47,30 @@ export default function LendingPage() {
     useState<PreselectedMaintenanceAsset | null>(null)
   const [search, setSearch] = useState(initialSearch)
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch)
-  const [filters, setFilters] = useState<LoanFiltersType>({
-    ...defaultLoanFilters,
-  })
+  const rawStatus = searchParams.get('status')
+  const loanState = rawStatus === 'on_loan' || rawStatus === 'overdue' || rawStatus === 'returned'
+    ? rawStatus
+    : 'all'
+  const [otherFilters, setOtherFilters] = useState<Omit<LoanFiltersType, 'loanState'>>(defaultLoanFilters)
+  const filters = useMemo<LoanFiltersType>(() => ({ ...otherFilters, loanState }), [otherFilters, loanState])
   const [showFilters, setShowFilters] = useState(false)
   const [selectedLoan, setSelectedLoan] = useState<LoanRecord | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
+  const [previousUrlFilters, setPreviousUrlFilters] = useState({ loanState, borrowerUnbId })
+  if (previousUrlFilters.loanState !== loanState || previousUrlFilters.borrowerUnbId !== borrowerUnbId) {
+    setPreviousUrlFilters({ loanState, borrowerUnbId })
+    setCurrentPage(1)
+  }
   const pageSize = 10
+
+  const applyFilters = ({ loanState: nextStatus, ...nextFilters }: LoanFiltersType) => {
+    setOtherFilters(nextFilters)
+    setCurrentPage(1)
+    const next = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') next.delete('status')
+    else next.set('status', nextStatus)
+    if (next.toString() !== searchParams.toString()) setSearchParams(next)
+  }
 
   // Wait until typing stops before requesting new results.
   useEffect(() => {
@@ -243,7 +260,8 @@ export default function LendingPage() {
             {showFilters && (
               <LoanFilters
                 filters={filters}
-                onApply={setFilters}
+                key={loanState}
+                onApply={applyFilters}
                 onClose={() => setShowFilters(false)}
               />
             )}

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AppRoutes from '../AppRoutes'
 import DashboardPage from '../pages/DashboardPage'
 import type { DashboardSummary } from '../features/dashboard/api'
+import DashboardSummaryCards from '../features/dashboard/components/DashboardSummaryCards'
 import type { LoanRecord } from '../features/lending/types'
 import type { CurrentUser } from '../features/auth/api'
 import { technicianAuth, withAuth } from './authTestUtils'
@@ -66,16 +67,39 @@ function availability(total: number) {
 }
 
 describe('Dashboard inventory', () => {
-  it('renders live totals and links and reconciles the three active statuses', async () => {
+  it('tabs once per authorized card and opens the focused card with Enter', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<DashboardSummaryCards summary={summary} />} />
+          <Route path="/assets" element={<h1>Assets destination</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await user.tab()
+    expect(document.activeElement).toBe(card('Total Assets').getByRole('link'))
+    await user.tab()
+    expect(document.activeElement).toBe(card('Available Assets').getByRole('link'))
+    await user.tab()
+    expect(document.activeElement).toBe(document.body)
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(card('Available Assets').getByRole('link'))
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('heading', { name: 'Assets destination' })).toBeTruthy()
+  })
+
+  it('renders live totals and filtered links and reconciles the three active statuses', async () => {
     mockRequests()
     renderDashboard()
     await availability(425)
 
     for (const [label, count, path] of [
       ['Total Assets', 425, '/assets'],
-      ['Available Assets', 310, '/assets'],
-      ['Assets On Loan', 75, '/loans'],
-      ['Under Maintenance', 40, '/maintenance'],
+      ['Available Assets', 310, '/assets?status=Available'],
+      ['Assets On Loan', 75, '/loans?status=on_loan'],
+      ['Under Maintenance', 40, '/maintenance?status=in_progress'],
     ] as const) {
       expect(card(label).getByText(String(count))).toBeTruthy()
       expect(card(label).getByRole('link').getAttribute('href')).toBe(path)
@@ -188,7 +212,7 @@ describe('Dashboard lending', () => {
     })
     renderDashboard(role)
     expect(await card('Overdue Loans').findByText('2')).toBeTruthy()
-    expect(card('Overdue Loans').getByRole('link').getAttribute('href')).toBe('/loans')
+    expect(card('Overdue Loans').getByRole('link').getAttribute('href')).toBe('/loans?status=overdue')
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/loans/?status=overdue'), { credentials: 'include' })
 
     const upcoming = within(screen.getByRole('region', { name: 'Upcoming returns' }))

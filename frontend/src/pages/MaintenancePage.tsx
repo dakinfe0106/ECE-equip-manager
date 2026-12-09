@@ -66,9 +66,20 @@ export default function MaintenancePage() {
     && String(locationState.preselectedAsset.asset_id) === assetIdFilter
       ? locationState.preselectedAsset
       : undefined
-  const [filters, setFilters] = useState<MaintenanceFilters>(initialFilters)
+  const status = statusFilters.find((value) => value === searchParams.get('status')) ?? 'all'
+  const [otherFilters, setOtherFilters] = useState<Omit<MaintenanceFilters, 'status'>>(initialFilters)
+  const filters: MaintenanceFilters = {
+    ...otherFilters,
+    asset_id: assetIdFilter,
+    status,
+  }
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
+  const [previousStatus, setPreviousStatus] = useState(status)
+  if (previousStatus !== status) {
+    setPreviousStatus(status)
+    setPage(1)
+  }
   const [refreshKey, setRefreshKey] = useState(0)
   const [dialogMode, setDialogMode] = useState<'create' | 'details' | null>(
     () => routePreselectedAsset ? 'create' : null,
@@ -96,18 +107,26 @@ export default function MaintenancePage() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setPage(1)
-    setFilters((current) => ({
+    setOtherFilters((current) => ({
       ...current,
       asset_identifier: searchInput.trim(),
     }))
   }
 
-  const updateFilter = <K extends keyof MaintenanceFilters>(
+  const updateFilter = <K extends keyof Omit<MaintenanceFilters, 'status'>>(
     key: K,
     value: MaintenanceFilters[K],
   ) => {
     setPage(1)
-    setFilters((current) => ({ ...current, [key]: value }))
+    setOtherFilters((current) => ({ ...current, [key]: value }))
+  }
+
+  const updateStatus = (nextStatus: MaintenanceStatusFilter) => {
+    setPage(1)
+    const next = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') next.delete('status')
+    else next.set('status', nextStatus)
+    if (next.toString() !== searchParams.toString()) setSearchParams(next)
   }
 
   const openDetails = (record: MaintenanceRecord) => {
@@ -134,12 +153,13 @@ export default function MaintenancePage() {
   const resetFilters = () => {
     setSearchInput('')
     setPage(1)
-    setFilters(initialFilters)
+    setOtherFilters(initialFilters)
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       next.delete('asset_id')
-      return next
-    }, { replace: true })
+      next.delete('status')
+      return next.toString() === current.toString() ? current : next
+    })
   }
 
   const clearAssetFilter = () => {
@@ -215,7 +235,7 @@ export default function MaintenancePage() {
                 const status = statusFilters.find(
                   (value) => value === event.target.value,
                 )
-                if (status) updateFilter('status', status)
+                if (status) updateStatus(status)
               }}
             >
               <option value="all">All statuses</option>

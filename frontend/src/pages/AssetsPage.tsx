@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import PageIntro from '../components/ui/PageIntro'
 import Panel from '../components/ui/Panel'
 import AssetArchiveToggle from '../features/assets/components/AssetArchiveToggle'
@@ -13,7 +14,7 @@ import AddAssetModal from '../features/assets/components/AddAssetModal'
 import ManageCategoriesTypesModal from '../features/categories/components/ManageCategoriesTypesModal'
 import { hasPermission } from '../features/auth/api'
 import { useAuth } from '../features/auth/useAuth'
-import { fetchCategories, fetchEquipmentTypes, type AssetFilters, type AssetRecord, type CategoryOption, type EquipmentTypeOption } from '../features/assets/api'
+import { assetStatusLabels, fetchCategories, fetchEquipmentTypes, type AssetFilters, type AssetRecord, type AssetStatus, type CategoryOption, type EquipmentTypeOption } from '../features/assets/api'
 import { groupAssets, type AssetView } from '../features/assets/groupAssets'
 import useAllAssets from '../features/assets/hooks/useAllAssets'
 import useAssets from '../features/assets/hooks/useAssets'
@@ -25,7 +26,11 @@ export default function AssetsPage() {
   const canManageTaxonomy = hasPermission(user, 'inventory.delete_category')
   const [assetIdentifier, setAssetIdentifier] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
-  const [filters, setFilters] = useState<AssetFilters>({})
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawStatus = searchParams.get('status')
+  const status = Object.keys(assetStatusLabels).find((value) => value === rawStatus) as AssetStatus | undefined
+  const [otherFilters, setOtherFilters] = useState<Omit<AssetFilters, 'status'>>({})
+  const filters = { ...otherFilters, status }
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [equipmentTypes, setEquipmentTypes] = useState<EquipmentTypeOption[]>([])
   const [isLoadingOptions, setIsLoadingOptions] = useState(true)
@@ -82,6 +87,25 @@ export default function AssetsPage() {
     }
   }
 
+  const [previousStatus, setPreviousStatus] = useState(status)
+  if (previousStatus !== status) {
+    setPreviousStatus(status)
+    setSelectedAssetId(null)
+    setCreatedAsset(null)
+  }
+
+  const loadStatus = useEffectEvent(() => {
+    if (view === 'list') {
+      void list.loadAssets(1, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
+  })
+
+  useEffect(() => {
+    loadStatus()
+  }, [status])
+
   const changeView = (nextView: AssetView) => {
     // Category and Equipment Type group the same assets, so switching between them needs no request.
     if (nextView === view || (nextView !== 'list' && view !== 'list')) {
@@ -105,15 +129,20 @@ export default function AssetsPage() {
     load(1, '')
   }
 
-  const applyFilters = (nextFilters: AssetFilters) => {
-    setFilters(nextFilters)
-    load(1, appliedSearch, nextFilters)
+  const applyFilters = ({ status: nextStatus, ...nextFilters }: AssetFilters) => {
+    setOtherFilters(nextFilters)
+    if (nextStatus !== (rawStatus ?? undefined)) {
+      const params = new URLSearchParams(searchParams)
+      if (nextStatus) params.set('status', nextStatus)
+      else params.delete('status')
+      setSearchParams(params)
+    }
+    if (nextStatus === status) {
+      load(1, appliedSearch, { ...nextFilters, status })
+    }
   }
 
-  const resetFilters = () => {
-    setFilters({})
-    load(1, appliedSearch, {})
-  }
+  const resetFilters = () => applyFilters({})
 
   // Keeps the user's page, search, and filters, and keeps the new asset visible.
   const handleAssetCreated = (asset: AssetRecord) => {
@@ -199,6 +228,7 @@ export default function AssetsPage() {
           }
         />
         <AssetSearchToolbar
+          key={status}
           assetIdentifier={assetIdentifier}
           isLoading={shown.isLoading}
           onAssetIdentifierChange={setAssetIdentifier}
@@ -265,7 +295,7 @@ export default function AssetsPage() {
           groups={groups}
           isLoading={shown.isLoading}
           hasActiveFilters={Boolean(
-            filters.categoryId || filters.equipmentTypeId || filters.includeArchived,
+            filters.categoryId || filters.equipmentTypeId || filters.includeArchived || filters.status,
           )}
           onSelectAsset={setSelectedAssetId}
           selectedAssetId={selectedAssetId}
