@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   AssetLookupError,
   fetchAssets,
@@ -82,30 +82,6 @@ export default function useAssets() {
     setTotalCount((count) => count + 1)
     setErrorMessage('')
     setIsLoading(false)
-  }, [])
-
-  useEffect(() => {
-    const requestId = latestRequestId.current + 1
-    latestRequestId.current = requestId
-    fetchAssets()
-      .then((response) => {
-        if (requestId === latestRequestId.current) {
-          setAssets(response.results)
-          setTotalCount(response.count)
-        }
-      })
-      .catch((error: unknown) => {
-        if (requestId === latestRequestId.current) {
-          setErrorMessage(getErrorMessage(error))
-        }
-      })
-      .finally(() => {
-        if (requestId === latestRequestId.current) setIsLoading(false)
-      })
-
-    return () => {
-      if (requestId === latestRequestId.current) latestRequestId.current += 1
-    }
   }, [])
 
   return {

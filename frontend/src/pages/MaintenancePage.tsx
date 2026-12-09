@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import PageIntro from '../components/ui/PageIntro'
 import Panel from '../components/ui/Panel'
 import { hasPermission } from '../features/auth/api'
@@ -44,9 +45,17 @@ function technicianName(record: MaintenanceRecord): string {
 
 export default function MaintenancePage() {
   const { user } = useAuth()
-  const [filters, setFilters] = useState(initialFilters)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const status = statusFilters.find((value) => value === searchParams.get('status')) ?? 'all'
+  const [otherFilters, setOtherFilters] = useState<Omit<MaintenanceFilters, 'status'>>(initialFilters)
+  const filters = { ...otherFilters, status }
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
+  const [previousStatus, setPreviousStatus] = useState(status)
+  if (previousStatus !== status) {
+    setPreviousStatus(status)
+    setPage(1)
+  }
   const [refreshKey, setRefreshKey] = useState(0)
   const [dialogMode, setDialogMode] = useState<'create' | 'details' | null>(null)
   const [selectedRecord, setSelectedRecord] = useState<MaintenanceRecord | undefined>()
@@ -67,18 +76,26 @@ export default function MaintenancePage() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setPage(1)
-    setFilters((current) => ({
+    setOtherFilters((current) => ({
       ...current,
       asset_identifier: searchInput.trim(),
     }))
   }
 
-  const updateFilter = <K extends keyof MaintenanceFilters>(
+  const updateFilter = <K extends keyof Omit<MaintenanceFilters, 'status'>>(
     key: K,
     value: MaintenanceFilters[K],
   ) => {
     setPage(1)
-    setFilters((current) => ({ ...current, [key]: value }))
+    setOtherFilters((current) => ({ ...current, [key]: value }))
+  }
+
+  const updateStatus = (nextStatus: MaintenanceStatusFilter) => {
+    setPage(1)
+    const next = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') next.delete('status')
+    else next.set('status', nextStatus)
+    if (next.toString() !== searchParams.toString()) setSearchParams(next)
   }
 
   const openDetails = (record: MaintenanceRecord) => {
@@ -97,7 +114,8 @@ export default function MaintenancePage() {
   const resetFilters = () => {
     setSearchInput('')
     setPage(1)
-    setFilters(initialFilters)
+    setOtherFilters(initialFilters)
+    updateStatus('all')
   }
 
   return (
@@ -145,7 +163,7 @@ export default function MaintenancePage() {
                 const status = statusFilters.find(
                   (value) => value === event.target.value,
                 )
-                if (status) updateFilter('status', status)
+                if (status) updateStatus(status)
               }}
             >
               <option value="all">All statuses</option>
