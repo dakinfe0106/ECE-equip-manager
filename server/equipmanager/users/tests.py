@@ -1,8 +1,16 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 import pytest
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
+from django.core.management import call_command
+from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import User
+from .models import LoginFailureWindow, User
 
 
 @pytest.mark.django_db
@@ -163,16 +171,12 @@ def test_auth_response_includes_assigned_role(account, role):
 @pytest.mark.django_db
 @pytest.mark.parametrize('role', ['', 'ADMIN', 'technician', None])
 def test_database_rejects_missing_or_invalid_role(role):
-    from django.db import IntegrityError, transaction
-
     with pytest.raises(IntegrityError), transaction.atomic():
         User.objects.create_user(username='invalid-role', role=role)
 
 
 @pytest.mark.django_db
 def test_creating_user_requires_explicit_role():
-    from django.db import IntegrityError, transaction
-
     with pytest.raises(IntegrityError), transaction.atomic():
         User.objects.create_user(username='missing-role')
 
@@ -235,21 +239,83 @@ def test_profile_is_technician_only_and_only_updates_editable_fields(account):
 
 
 @pytest.mark.django_db
-def test_password_change_checks_current_password_and_keeps_session(account):
-    client = APIClient()
-    client.force_authenticate(account)
-    bad = client.post('/api/auth/password/change/', {
-        'current_password': 'wrong', 'new_password': 'Different-strong-password-42',
-        'confirm_password': 'Different-strong-password-42',
-    }, format='json')
-    assert bad.status_code == 400
-    good = client.post('/api/auth/password/change/', {
-        'current_password': ' synthetic password ', 'new_password': 'Different-strong-password-42',
-        'confirm_password': 'Different-strong-password-42',
-    }, format='json')
-    assert good.status_code == 200
+def test_password_change_validates_and_rotates_credentials_in_session(account):
+    client = APIClient(enforce_csrf_checks=True)
+    assert sign_in(client).status_code == 200
+
+    wrong_current = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': 'wrong',
+            'new_password': 'Different-strong-password-42',
+            'confirm_password': 'Different-strong-password-42',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert wrong_current.status_code == 400
+    assert 'current_password' in wrong_current.data
+
+    mismatched_confirm = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': ' synthetic password ',
+            'new_password': 'Different-strong-password-42',
+            'confirm_password': 'Mismatch-strong-password-42',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert mismatched_confirm.status_code == 400
+    assert 'confirm_password' in mismatched_confirm.data
+
+    weak_password = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': ' synthetic password ',
+            'new_password': '123',
+            'confirm_password': '123',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert weak_password.status_code == 400
+    assert 'new_password' in weak_password.data
+
+    changed = client.post(
+        '/api/auth/password/change/',
+        {
+            'current_password': ' synthetic password ',
+            'new_password': 'Different-strong-password-42',
+            'confirm_password': 'Different-strong-password-42',
+        },
+        format='json',
+        **csrf_headers(client),
+    )
+    assert changed.status_code == 200
+
     account.refresh_from_db()
     assert account.check_password('Different-strong-password-42')
+    assert client.get('/api/auth/me/').status_code == 200
+
+    # Sign out and verify the old password fails while the new password succeeds
+    assert client.post('/api/auth/logout/', **csrf_headers(client)).status_code == 204
+
+    old_login = client.post(
+        '/api/auth/login/',
+        {'username': 'shoptech', 'password': ' synthetic password '},
+        format='json',
+        **csrf_headers(client),
+    )
+    assert old_login.status_code == 400
+
+    new_login = client.post(
+        '/api/auth/login/',
+        {'username': 'shoptech', 'password': 'Different-strong-password-42'},
+        format='json',
+        **csrf_headers(client),
+    )
+    assert new_login.status_code == 200
 
 
 @pytest.mark.django_db
@@ -280,6 +346,93 @@ def test_successful_login_clears_failure_window(account):
         'username': 'shoptech', 'password': ' synthetic password ',
     }, format='json').status_code == 200
     assert not LoginFailureWindow.objects.exists()
+
+
+@pytest.mark.django_db
+def test_login_cooldown_expires_after_15_minutes(account):
+    client = APIClient(enforce_csrf_checks=True)
+    headers = csrf_headers(client)
+    start = timezone.now()
+
+    with patch('users.services.timezone.now', return_value=start):
+        for _ in range(5):
+            response = client.post(
+                '/api/auth/login/',
+                {'username': 'shoptech', 'password': 'wrong-password'},
+                format='json',
+                **headers,
+            )
+            assert response.status_code == 400
+
+        with patch('users.services.timezone.now', return_value=start + timedelta(minutes=14)):
+            locked = sign_in(client)
+            assert locked.status_code == 400
+            assert locked.data == {'non_field_errors': ['Incorrect username or password.']}
+
+    with patch('users.services.timezone.now', return_value=start + timedelta(minutes=15, seconds=1)):
+        unlocked = sign_in(client)
+        assert unlocked.status_code == 200
+        assert not LoginFailureWindow.objects.exists()
+
+
+@pytest.mark.django_db
+def test_prune_expired_login_windows_removes_only_expired_records(account):
+    client = APIClient(enforce_csrf_checks=True)
+    headers = csrf_headers(client)
+    start = timezone.now()
+
+    with patch('users.services.timezone.now', return_value=start):
+        for _ in range(5):
+            client.post(
+                '/api/auth/login/',
+                {'username': 'shoptech', 'password': 'wrong-password'},
+                format='json',
+                **headers,
+            )
+        expired_window = LoginFailureWindow.objects.get()
+
+    recent_time = start + timedelta(minutes=15)
+    with patch('users.services.timezone.now', return_value=recent_time):
+        client.post(
+            '/api/auth/login/',
+            {'username': 'othertech', 'password': 'wrong-password'},
+            format='json',
+            **headers,
+        )
+        recent_window = LoginFailureWindow.objects.exclude(pk=expired_window.pk).get()
+
+    with patch('users.services.timezone.now', return_value=start + timedelta(minutes=10)):
+        call_command('prune_expired_login_windows')
+        assert LoginFailureWindow.objects.filter(pk=expired_window.pk).exists()
+        assert LoginFailureWindow.objects.filter(pk=recent_window.pk).exists()
+
+    with patch('users.services.timezone.now', return_value=start + timedelta(minutes=16)):
+        call_command('prune_expired_login_windows')
+        assert not LoginFailureWindow.objects.filter(pk=expired_window.pk).exists()
+        assert LoginFailureWindow.objects.filter(pk=recent_window.pk).exists()
+
+
+@pytest.mark.django_db
+def test_session_refreshes_on_activity_and_expires_after_30_minutes(account):
+    assert settings.SESSION_COOKIE_AGE == 30 * 60
+    assert settings.SESSION_SAVE_EVERY_REQUEST is True
+
+    client = APIClient(enforce_csrf_checks=True)
+    login_response = sign_in(client)
+    assert login_response.status_code == 200
+
+    session_key = client.cookies[settings.SESSION_COOKIE_NAME].value
+    near_expiry = timezone.now() + timedelta(minutes=10)
+    Session.objects.filter(session_key=session_key).update(expire_date=near_expiry)
+
+    assert client.get('/api/auth/me/').status_code == 200
+    session = Session.objects.get(session_key=session_key)
+    assert session.expire_date > near_expiry
+
+    Session.objects.filter(session_key=session_key).update(
+        expire_date=timezone.now() - timedelta(seconds=1),
+    )
+    assert client.get('/api/auth/me/').status_code == 403
 
 
 @pytest.mark.django_db
@@ -426,3 +579,28 @@ def test_initial_technician_command_creates_one_time_account(monkeypatch):
 
     with pytest.raises(Exception, match='one-time only'):
         call_command('create_initial_technician')
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('invalid_payload', 'expected_field'), [
+    ({'first_name': ''}, 'first_name'),
+    ({'first_name': '   '}, 'first_name'),
+    ({'email': 'not-an-email'}, 'email'),
+    ({'email': 'missing-domain@'}, 'email'),
+])
+def test_profile_rejects_blank_first_name_or_malformed_email_without_saving(
+    account, invalid_payload, expected_field,
+):
+    client = APIClient()
+    client.force_authenticate(account)
+
+    original_first_name = account.first_name
+    original_email = account.email
+
+    response = client.patch('/api/auth/profile/', invalid_payload, format='json')
+    assert response.status_code == 400
+    assert expected_field in response.data
+
+    account.refresh_from_db()
+    assert account.first_name == original_first_name
+    assert account.email == original_email

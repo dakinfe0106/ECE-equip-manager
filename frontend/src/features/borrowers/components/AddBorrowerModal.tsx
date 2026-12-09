@@ -1,33 +1,35 @@
 // @vitest-environment jsdom
 
-import { useState, useRef, useEffect, type FormEvent } from 'react'
+import { useState, useRef, type FormEvent } from 'react'
+import type { CertificationOption } from '../../assets/api'
 import type { BorrowerCreateInput } from '../api'
 import { BorrowerRequestError } from '../api'
+import useModalAccessibility from '../hooks/useModalAccessibility'
+import CertificationPicker from './CertificationPicker'
 
 interface AddBorrowerModalProps {
   onClose: () => void
   onSave: (data: BorrowerCreateInput) => Promise<void>
+  certificationOptions?: CertificationOption[]
+  certificationOptionsError?: string
+  onRetryCertificationOptions?: () => void
 }
 
-export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalProps) {
+export default function AddBorrowerModal({
+  onClose,
+  onSave,
+  certificationOptions,
+  certificationOptionsError,
+  onRetryCertificationOptions,
+}: AddBorrowerModalProps) {
   const [unbId, setUnbId] = useState('')
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
+  const [borrowerName, setBorrowerName] = useState('')
+  const [certificationIds, setCertificationIds] = useState<number[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
   const modalRef = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    modalRef.current?.focus()
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  useModalAccessibility(modalRef, onClose)
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -35,8 +37,12 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
       setError('Enter a UNB ID.')
       return
     }
-    if (!firstName.trim()) {
-      setError('Enter a first name.')
+    if (!borrowerName.trim()) {
+      setError('Enter a borrower name.')
+      return
+    }
+    if (borrowerName.trim().length > 255) {
+      setError('Borrower name must be 255 characters or fewer.')
       return
     }
 
@@ -45,8 +51,8 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
       setError('')
       await onSave({
         unb_id: unbId.trim(),
-        first_name: firstName.trim(),
-        last_name: lastName.trim() || undefined,
+        display_name: borrowerName.trim(),
+        ...(certificationIds.length > 0 ? { certification_ids: certificationIds } : {}),
       })
       onClose()
     } catch (err: unknown) {
@@ -70,7 +76,7 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -129,55 +135,48 @@ export default function AddBorrowerModal({ onClose, onSave }: AddBorrowerModalPr
                 />
               </div>
 
-              <div>
-                <label htmlFor="add-first-name" className="mb-[6px] block text-[10px] font-[650] text-body">
-                  First Name *
+              <div className="sm:col-span-2">
+                <label htmlFor="add-borrower-name" className="mb-[6px] block text-[10px] font-[650] text-body">
+                  Borrower Name *
                 </label>
                 <input
-                  id="add-first-name"
+                  id="add-borrower-name"
                   type="text"
                   required
                   maxLength={255}
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="e.g., Kobi"
+                  value={borrowerName}
+                  onChange={(e) => setBorrowerName(e.target.value)}
+                  placeholder="Enter the borrower's full name"
                   className="w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:shadow-[0_0_0_3px_var(--color-primary-soft)] placeholder:text-subtle"
                 />
-              </div>
-
-              <div>
-                <label htmlFor="add-last-name" className="mb-[6px] block text-[10px] font-[650] text-body">
-                  Last Name *
-                </label>
-                <input
-                  id="add-last-name"
-                  type="text"
-                  required
-                  maxLength={255}
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="e.g., Mensah"
-                  className="w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:shadow-[0_0_0_3px_var(--color-primary-soft)] placeholder:text-subtle"
-                />
-              </div>
-
-              <div>
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">
-                  Eligibility Status *
-                </dt>
-                <dd className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[12px] text-muted">
-                  Eligible (Automatic)
-                </dd>
               </div>
 
               <div className="sm:col-span-2">
-                <dt className="mb-[6px] text-[10px] font-[650] text-body">
+                <dt id="add-borrower-certifications-label" className="mb-[6px] text-[10px] font-[650] text-body">
                   Certifications
                 </dt>
-                <dd className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[12px] text-muted">
-                  Certification management available upon record creation.
+                <dd className="m-0">
+                  <CertificationPicker
+                    labelId="add-borrower-certifications-label"
+                    options={certificationOptions}
+                    error={certificationOptionsError}
+                    selectedIds={certificationIds}
+                    onToggle={(id) => setCertificationIds((current) => (
+                      current.includes(id)
+                        ? current.filter((value) => value !== id)
+                        : [...current, id]
+                    ))}
+                    onRetry={onRetryCertificationOptions}
+                    disabled={submitting}
+                    fallback={(
+                      <p className="m-0 rounded-lg border border-input bg-page px-[11px] py-[10px] text-[11px] text-muted">
+                        Certifications are not available right now. You can assign them from the borrower details after saving.
+                      </p>
+                    )}
+                  />
                 </dd>
               </div>
+
             </div>
           </div>
 

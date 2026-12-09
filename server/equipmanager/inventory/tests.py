@@ -1,4 +1,5 @@
 
+import re
 from datetime import date
 from io import BytesIO
 
@@ -9,7 +10,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
-from .models import Asset, Category, EquipmentType
+from .models import Asset, Category, EquipmentType, reserve_asset_identifiers
 
 
 @pytest.fixture
@@ -168,12 +169,14 @@ def test_asset_list_returns_assets_with_type_and_category_details(
             "asset_id": asset_record.asset_id,
             "asset_identifier": "SHOP-001",
             "name": "Cordless drill",
+            "serial_number": "",
             "acquisition_date": "2024-03-15",
             "status": "Available",
             "equipment_type": {
                 "type_id": asset_record.type.type_id,
                 "name": "Power tools",
                 "description": "Portable power tools",
+                "required_certifications": [],
                 "category": {
                     "category_id": asset_record.type.category.category_id,
                     "name": "Tools",
@@ -429,7 +432,6 @@ def test_faculty_can_view_inventory_but_cannot_create_assets(
     create_response = client.post(
         "/api/assets/",
         {
-            "asset_identifier": "FACULTY-CANNOT-CREATE",
             "name": "Restricted asset",
             "equipment_type_id": inventory_type.type_id,
         },
@@ -527,16 +529,24 @@ def test_model_save_normalizes_inventory_text(db):
     assert asset.name == "Multimeter"
 
 
+def violated_constraint(excinfo):
+    return getattr(getattr(excinfo.value.__cause__, "diag", None), "constraint_name", None)
+
+
 def test_database_constraints_reject_untrimmed_inventory_strings(
     inventory_type,
 ):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Category.objects.bulk_create([Category(name="  New category  ")])
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
+        Category.objects.bulk_create([Category(name="  New category  ", name_key="newcategory")])
+    assert violated_constraint(excinfo) == "inventory_category_name_trimmed_nonempty"
 
-    with pytest.raises(IntegrityError), transaction.atomic():
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
         EquipmentType.objects.bulk_create(
-            [EquipmentType(category=inventory_type.category, name="  New type  ")]
+            [EquipmentType(
+                    category=inventory_type.category, name="  New type  ", name_key="newtype"
+                )]
         )
+    assert violated_constraint(excinfo) == "inventory_equipment_type_name_trimmed_nonempty"
 
     with pytest.raises(IntegrityError), transaction.atomic():
         Asset.objects.bulk_create(
@@ -564,13 +574,17 @@ def test_database_constraints_reject_untrimmed_inventory_strings(
 def test_database_constraints_reject_empty_required_inventory_strings(
     inventory_type,
 ):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        Category.objects.bulk_create([Category(name="")])
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
+        Category.objects.bulk_create([Category(name="", name_key="placeholder")])
+    assert violated_constraint(excinfo) == "inventory_category_name_trimmed_nonempty"
 
-    with pytest.raises(IntegrityError), transaction.atomic():
+    with pytest.raises(IntegrityError) as excinfo, transaction.atomic():
         EquipmentType.objects.bulk_create(
-            [EquipmentType(category=inventory_type.category, name="")]
+            [EquipmentType(
+                    category=inventory_type.category, name="", name_key="placeholder"
+                )]
         )
+    assert violated_constraint(excinfo) == "inventory_equipment_type_name_trimmed_nonempty"
 
     with pytest.raises(IntegrityError), transaction.atomic():
         Asset.objects.bulk_create(
@@ -590,6 +604,7 @@ def test_asset_update_changes_permitted_fields_without_creating_a_duplicate(
         f"/api/assets/{asset_record.asset_id}/",
         {
             "name": "  Updated cordless drill  ",
+            "serial_number": "  DW-20V-0042  ",
             "acquisition_date": "2024-04-02",
         },
         format="json",
@@ -598,11 +613,27 @@ def test_asset_update_changes_permitted_fields_without_creating_a_duplicate(
     assert response.status_code == 200
     assert response.data["asset_identifier"] == "SHOP-001"
     assert response.data["name"] == "Updated cordless drill"
+    assert response.data["serial_number"] == "DW-20V-0042"
     assert response.data["status"] == Asset.Status.AVAILABLE
     assert response.data["acquisition_date"] == "2024-04-02"
     asset_record.refresh_from_db()
     assert Asset.objects.count() == 1
     assert asset_record.name == "Updated cordless drill"
+
+
+def test_asset_update_can_clear_serial_number(authenticated_client, asset_record):
+    asset_record.serial_number = "SN-1"
+    asset_record.save()
+
+    response = authenticated_client.patch(
+        f"/api/assets/{asset_record.asset_id}/",
+        {"serial_number": ""},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    asset_record.refresh_from_db()
+    assert asset_record.serial_number == ""
 
 
 def test_asset_status_cannot_be_changed_through_general_update(
@@ -715,8 +746,8 @@ def test_asset_create_trims_fields_and_defaults_status_to_available(
     response = authenticated_client.post(
         "/api/assets/",
         {
-            "asset_identifier": "  SHOP-NEW-001  ",
             "name": "  Digital multimeter  ",
+            "serial_number": "  FLK-87V-12345  ",
             "equipment_type_id": inventory_type.type_id,
             "acquisition_date": "2025-06-10",
         },
@@ -724,52 +755,90 @@ def test_asset_create_trims_fields_and_defaults_status_to_available(
     )
 
     assert response.status_code == 201
-    assert response.data["asset_identifier"] == "SHOP-NEW-001"
+    assert response.data["asset_identifier"].startswith("EMS-")
     assert response.data["name"] == "Digital multimeter"
+    assert response.data["serial_number"] == "FLK-87V-12345"
     assert response.data["status"] == Asset.Status.AVAILABLE
     assert response.data["equipment_type"]["type_id"] == inventory_type.type_id
     created_asset = Asset.objects.get(asset_id=response.data["asset_id"])
     assert created_asset.acquisition_date == date(2025, 6, 10)
+    assert created_asset.asset_identifier == response.data["asset_identifier"]
 
 
-def test_asset_create_rejects_duplicate_identifier_even_if_deleted(
-    authenticated_client, asset_record
+def test_asset_create_generates_sequential_asset_ids(
+    authenticated_client, inventory_type
 ):
-    asset_record.is_deleted = True
-    asset_record.save(update_fields=["is_deleted"])
+    payload = {"name": "Oscilloscope", "equipment_type_id": inventory_type.type_id}
 
+    first = authenticated_client.post("/api/assets/", payload, format="json")
+    second = authenticated_client.post("/api/assets/", payload, format="json")
+
+    assert first.status_code == second.status_code == 201
+    assert re.fullmatch(r"EMS-\d{6}", first.data["asset_identifier"])
+    first_number = int(first.data["asset_identifier"].removeprefix("EMS-"))
+    assert second.data["asset_identifier"] == f"EMS-{first_number + 1:06d}"
+
+
+def test_asset_create_serial_number_is_optional(authenticated_client, inventory_type):
     response = authenticated_client.post(
         "/api/assets/",
-        {
-            "asset_identifier": " SHOP-001 ",
-            "name": "Duplicate drill",
-            "equipment_type_id": asset_record.type_id,
-        },
+        {"name": "Label maker", "equipment_type_id": inventory_type.type_id},
         format="json",
     )
 
-    assert response.status_code == 400
-    assert "asset_identifier" in response.data
+    assert response.status_code == 201
+    assert response.data["serial_number"] == ""
 
 
-def test_asset_create_rejects_case_variant_identifier(
-    authenticated_client, asset_record
+def test_asset_create_rejects_client_supplied_asset_id(
+    authenticated_client, inventory_type
 ):
     response = authenticated_client.post(
         "/api/assets/",
         {
-            "asset_identifier": "shop-001",
-            "name": "Case variant drill",
-            "equipment_type_id": asset_record.type_id,
+            "asset_identifier": "SHOP-999",
+            "name": "Manual ID drill",
+            "equipment_type_id": inventory_type.type_id,
         },
         format="json",
     )
 
     assert response.status_code == 400
     assert response.data["asset_identifier"] == [
-        "An asset with this Asset ID already exists."
+        "Asset IDs are generated automatically."
     ]
-    assert Asset.objects.count() == 1
+    assert not Asset.objects.exists()
+
+
+def test_generated_asset_ids_skip_existing_identifiers_ignoring_case(inventory_type):
+    probe = reserve_asset_identifiers(1)[0]
+    next_number = int(probe.removeprefix("EMS-")) + 1
+    Asset.objects.create(
+        type=inventory_type,
+        asset_identifier=f"ems-{next_number:06d}",
+        name="Manually labelled asset",
+    )
+
+    asset = Asset.objects.create(type=inventory_type, name="Generated asset")
+
+    assert asset.asset_identifier == f"EMS-{next_number + 1:06d}"
+
+
+def test_reserve_asset_identifiers_returns_unique_ascending_ids(db):
+    identifiers = reserve_asset_identifiers(5)
+
+    numbers = [int(value.removeprefix("EMS-")) for value in identifiers]
+    assert len(set(identifiers)) == 5
+    assert numbers == sorted(numbers)
+    assert numbers == list(range(numbers[0], numbers[0] + 5))
+
+
+def test_existing_asset_ids_are_kept_when_saving(asset_record):
+    asset_record.name = "Renamed drill"
+    asset_record.save()
+
+    asset_record.refresh_from_db()
+    assert asset_record.asset_identifier == "SHOP-001"
 
 
 def test_asset_create_rejects_inactive_equipment_type(
@@ -781,7 +850,6 @@ def test_asset_create_rejects_inactive_equipment_type(
     response = authenticated_client.post(
         "/api/assets/",
         {
-            "asset_identifier": "SHOP-NEW-002",
             "name": "Digital multimeter",
             "equipment_type_id": inventory_type.type_id,
         },
@@ -798,7 +866,6 @@ def test_asset_create_does_not_allow_client_to_set_status(
     response = authenticated_client.post(
         "/api/assets/",
         {
-            "asset_identifier": "SHOP-NEW-003",
             "name": "Digital multimeter",
             "equipment_type_id": inventory_type.type_id,
             "status": Asset.Status.RETIRED,
@@ -814,7 +881,6 @@ def test_asset_create_requires_authentication(inventory_type):
     response = APIClient().post(
         "/api/assets/",
         {
-            "asset_identifier": "SHOP-NEW-004",
             "name": "Digital multimeter",
             "equipment_type_id": inventory_type.type_id,
         },
@@ -843,7 +909,6 @@ def test_asset_create_accepts_valid_csrf_session(
     response = client.post(
         "/api/assets/",
         {
-            "asset_identifier": "SHOP-CSRF-001",
             "name": "CSRF protected asset",
             "equipment_type_id": inventory_type.type_id,
         },
@@ -1114,8 +1179,11 @@ def test_category_create_rejects_duplicates_ignoring_case_and_archived(
     )
 
     assert active_duplicate.status_code == 400
-    assert active_duplicate.data["name"] == ["A category with this name already exists."]
+    assert active_duplicate.data["name"] == ['A category named "Tools" already exists.']
     assert archived_duplicate.status_code == 400
+    assert archived_duplicate.data["name"] == [
+        'A category named "Archived Gear" already exists (archived).'
+    ]
 
 
 def test_category_create_rejects_blank_name(authenticated_client):
@@ -1159,7 +1227,7 @@ def test_equipment_type_create_rejects_duplicate_name_in_same_category_only(
 
     assert same_category.status_code == 400
     assert same_category.data["name"] == [
-        "An equipment type with this name already exists in this category."
+        'An equipment type named "Power tools" already exists in this category.'
     ]
     assert other_category_response.status_code == 201
 
@@ -1314,3 +1382,25 @@ def test_availability_analytics_exports_filtered_excel(authenticated_client, inv
         "Retired",
     )
     assert rows[1][1] == "Power tools"
+
+
+def test_admin_add_asset_generates_asset_id(db, client, inventory_type):
+    admin_user = get_user_model().objects.create_superuser(
+        username="inventory-admin", password="not-a-real-password", role="ADMINISTRATOR"
+    )
+    client.force_login(admin_user)
+
+    response = client.post(
+        reverse("admin:inventory_asset_add"),
+        {
+            "type": inventory_type.type_id,
+            "name": "Admin-created meter",
+            "serial_number": "",
+            "acquisition_date": "",
+            "status": Asset.Status.AVAILABLE,
+        },
+    )
+
+    assert response.status_code == 302
+    asset = Asset.objects.get(name="Admin-created meter")
+    assert re.fullmatch(r"EMS-\d{6}", asset.asset_identifier)

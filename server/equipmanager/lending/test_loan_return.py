@@ -14,7 +14,13 @@ from rest_framework.test import APIClient
 from inventory.models import Asset, Category, EquipmentType
 from maintenance.models import MaintenanceRecord
 
-from .models import Borrower, DamageFlag, Loan
+from .models import (
+    AnnualBorrowerRoster,
+    AnnualBorrowerRosterEntry,
+    Borrower,
+    DamageFlag,
+    Loan,
+)
 
 
 @pytest.fixture
@@ -250,6 +256,15 @@ def test_concurrent_returns_only_one_succeeds(loan, technician):
 
 def test_damaged_return_hands_off_to_maintenance(loan, client, technician):
     assert post_return(client, loan, return_condition="Damaged").status_code == 200
+    roster = AnnualBorrowerRoster.objects.create(
+        year=2026,
+        imported_by=technician,
+    )
+    AnnualBorrowerRosterEntry.objects.create(
+        annual_roster=roster,
+        borrower=loan.borrower,
+        username="return-user",
+    )
     checkout = client.post(
         reverse("loan-list"),
         {
