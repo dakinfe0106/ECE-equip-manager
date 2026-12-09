@@ -60,8 +60,8 @@ function AddTechnicianDialog({ onClose, onCreated }: { onClose: () => void; onCr
   </DialogFrame>
 }
 
-function EditTechnicianDialog({ account, isCurrentAccount, onClose, onSaved, onDeactivate }: {
-  account: TechnicianAccount; isCurrentAccount: boolean; onClose: () => void; onSaved: (updated: TechnicianAccount) => void; onDeactivate: () => void
+function EditTechnicianDialog({ account, isCurrentAccount, isLastActiveAccount, onClose, onSaved, onDeactivate }: {
+  account: TechnicianAccount; isCurrentAccount: boolean; isLastActiveAccount: boolean; onClose: () => void; onSaved: (updated: TechnicianAccount) => void; onDeactivate: () => void
 }) {
   const [firstName, setFirstName] = useState(account.first_name)
   const [lastName, setLastName] = useState(account.last_name)
@@ -93,7 +93,29 @@ function EditTechnicianDialog({ account, isCurrentAccount, onClose, onSaved, onD
         <label className="text-xs font-semibold text-body">Username · Read only<input className={`${inputClass} mt-1.5 bg-page text-muted`} value={account.username} readOnly /></label>
         <label className="text-xs font-semibold text-body">Role · Read only<input className={`${inputClass} mt-1.5 bg-page text-muted`} value={account.role_label} readOnly /></label>
       </div>
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-[22px] py-4">{account.is_active && !isCurrentAccount ? <button type="button" disabled={submitting} onClick={onDeactivate} className="text-sm font-semibold text-danger hover:underline">Deactivate account</button> : <span />}<div className="flex justify-end gap-2"><button type="button" disabled={submitting} onClick={onClose} className="rounded-lg border border-input px-4 py-2 text-sm font-semibold text-body">Cancel</button><button type="submit" disabled={submitting || !changed || !firstName.trim()} className={buttonClassNames.primary}>{submitting ? 'Saving…' : 'Save Changes'}</button></div></footer>
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-[22px] py-4">
+        {account.is_active ? (
+          isCurrentAccount ? (
+            <span className="text-xs text-muted">Current account</span>
+          ) : (
+            <button
+              type="button"
+              disabled={submitting || isLastActiveAccount}
+              title={isLastActiveAccount ? 'The last active Technician cannot be deactivated.' : 'Deactivate account'}
+              onClick={onDeactivate}
+              className="text-sm font-semibold text-danger hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Deactivate account
+            </button>
+          )
+        ) : (
+          <span />
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" disabled={submitting} onClick={onClose} className="rounded-lg border border-input px-4 py-2 text-sm font-semibold text-body">Cancel</button>
+          <button type="submit" disabled={submitting || !changed || !firstName.trim()} className={buttonClassNames.primary}>{submitting ? 'Saving…' : 'Save Changes'}</button>
+        </div>
+      </footer>
     </form>
   </DialogFrame>
 }
@@ -127,6 +149,8 @@ export default function TechnicianAccountsPage() {
     return () => { cancelled = true }
   }, [])
 
+  const activeCount = useMemo(() => accounts.filter((item) => item.is_active).length, [accounts])
+
   const visible = useMemo(() => accounts.filter((account) => {
     const matchesStatus = status === 'all' || (status === 'active' ? account.is_active : !account.is_active)
     const text = `${account.first_name} ${account.last_name} ${account.username} ${account.email}`.toLowerCase()
@@ -147,17 +171,34 @@ export default function TechnicianAccountsPage() {
     <PageIntro title="Technician Accounts" description="Create and deactivate accounts for authorized ECE Shop technicians." actions={<button type="button" onClick={() => { setShowCreate(true); setNotice('') }} className={buttonClassNames.primary}>+ Add Technician</button>} />
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-        <label className="min-w-[220px] flex-1 text-xs font-medium text-muted">Search technicians<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, username, or email…" className={`${inputClass} mt-1.5 max-w-[440px]`} /></label>
+        <div className="flex w-[min(360px,100%)] items-center gap-2 rounded-lg border border-line bg-page px-[11px] text-subtle focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--color-primary-soft)]">
+          <svg
+            className="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round]"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-4-4" />
+          </svg>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search name, username, or email…"
+            aria-label="Search technicians"
+            className="w-full border-0 bg-transparent py-[9px] text-[11px] text-body outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
+          />
+        </div>
         <label className="text-xs font-medium text-muted">Status<select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={`${inputClass} mt-1.5 min-w-[150px]`}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
       </div>
       {notice && <p role="status" className="mx-5 mt-4 rounded-lg bg-success-soft p-3 text-sm text-success">{notice}</p>}
       {actionError && !pendingDeactivation && <p role="alert" className="mx-5 mt-4 rounded-lg bg-danger-soft p-3 text-sm text-danger">{actionError}</p>}
       {loading ? <p role="status" className="p-6 text-sm text-muted">Loading technician accounts…</p> : loadError ? <div className="p-6"><p role="alert" className="text-sm text-danger">{loadError}</p><button type="button" onClick={() => { void loadAccounts() }} className="mt-3 text-sm font-semibold text-primary underline">Try again</button></div> : visible.length === 0 ? <p className="p-8 text-center text-sm text-muted">{accounts.length ? 'No technician accounts match your search.' : 'No technician accounts have been created yet.'}</p> : (
-        <div className="overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead className="bg-page text-[10px] font-bold tracking-wide text-muted uppercase"><tr>{['Name', 'Username', 'Email', 'Role', 'Status'].map((heading) => <th key={heading} className="px-5 py-3">{heading}</th>)}</tr></thead><tbody>{visible.map((account) => <tr key={account.id} className="border-t border-line"><td className="px-5 py-4 font-semibold"><button type="button" onClick={() => { setEditing(account); setActionError('') }} className="text-heading hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2">{`${account.first_name} ${account.last_name}`.trim()}</button></td><td className="px-5 py-4 font-mono text-xs text-body">{account.username}</td><td className="px-5 py-4 text-body">{account.email}</td><td className="px-5 py-4 text-body">Technician</td><td className="px-5 py-4"><Badge tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? 'Active' : 'Inactive'}</Badge></td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead className="bg-page text-[10px] font-bold tracking-wide text-muted uppercase"><tr>{['Name', 'Username', 'Email', 'Role', 'Status'].map((heading) => <th key={heading} className="px-5 py-3">{heading}</th>)}</tr></thead><tbody>{visible.map((account) => <tr key={account.id} onClick={() => { setEditing(account); setActionError('') }} className="cursor-pointer border-t border-line hover:bg-page/60"><td className="px-5 py-4 font-semibold"><button type="button" onClick={(e) => { e.stopPropagation(); setEditing(account); setActionError('') }} className="text-left text-heading hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2">{`${account.first_name} ${account.last_name}`.trim()}</button></td><td className="px-5 py-4 font-mono text-xs text-body">{account.username}</td><td className="px-5 py-4 text-body">{account.email}</td><td className="px-5 py-4 text-body">Technician</td><td className="px-5 py-4"><Badge tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? 'Active' : 'Inactive'}</Badge></td></tr>)}</tbody></table></div>
       )}
     </Panel>
     {pendingDeactivation && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(9_18_32_/_48%)] p-5"><section role="alertdialog" aria-modal="true" aria-labelledby="deactivate-title" className="w-[min(440px,calc(100vw-40px))] rounded-xl border border-line bg-white p-6 shadow-2xl"><h2 id="deactivate-title" className="text-base font-semibold text-heading">Deactivate technician account?</h2><p className="mt-2 text-sm text-muted">{pendingDeactivation.first_name} {pendingDeactivation.last_name} will no longer be able to sign in. Historical lending and maintenance records will be preserved.</p>{actionError && <p role="alert" className="mt-3 text-sm text-danger">{actionError}</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" disabled={deactivating !== null} onClick={() => setPendingDeactivation(null)} className="rounded-lg border border-input px-4 py-2 text-sm font-semibold text-body">Cancel</button><button type="button" disabled={deactivating !== null} onClick={() => { void deactivate(pendingDeactivation).then((succeeded) => { if (succeeded) setPendingDeactivation(null) }) }} className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{deactivating === pendingDeactivation.id ? 'Deactivating…' : 'Deactivate account'}</button></div></section></div>}
     {showCreate && <AddTechnicianDialog onClose={() => setShowCreate(false)} onCreated={(account) => { setAccounts((current) => [...current, account].sort((a, b) => `${a.first_name} ${a.last_name} ${a.username}`.localeCompare(`${b.first_name} ${b.last_name} ${b.username}`))); setShowCreate(false); setNotice(`${account.username} was created successfully.`) }} />}
-    {editing && <EditTechnicianDialog account={editing} isCurrentAccount={user?.id === editing.id} onClose={() => setEditing(null)} onDeactivate={() => { setEditing(null); setPendingDeactivation(editing) }} onSaved={(updated) => { setAccounts((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditing(null); setNotice(`${updated.username} was updated successfully.`) }} />}
+    {editing && <EditTechnicianDialog account={editing} isCurrentAccount={user?.id === editing.id} isLastActiveAccount={activeCount <= 1} onClose={() => setEditing(null)} onDeactivate={() => { setEditing(null); setPendingDeactivation(editing) }} onSaved={(updated) => { setAccounts((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditing(null); setNotice(`${updated.username} was updated successfully.`) }} />}
   </section>
 }
