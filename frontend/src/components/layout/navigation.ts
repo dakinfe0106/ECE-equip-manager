@@ -24,5 +24,5 @@ export const navigationItems: readonly NavigationItem[] = [
   { label: 'Analytics', path: '/analytics', icon: 'analytics', roles: allRoles, group: 'workspace' },
   { label: 'Import & Export', path: '/import-export', icon: 'import', roles: staffRoles, group: 'workspace' },
   { label: 'Settings', path: '/settings', icon: 'settings', roles: ['TECHNICIAN'], group: 'workspace' },
-  { label: 'Technician Accounts', path: '/users', icon: 'users', roles: ['TECHNICIAN'], group: 'technician', inProgress: true },
+  { label: 'Technician Accounts', path: '/users', icon: 'users', roles: ['TECHNICIAN'], group: 'technician' },
 ]
