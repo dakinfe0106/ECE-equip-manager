@@ -44,8 +44,8 @@ afterEach(cleanup)
 
 const getAccountsMock = vi.mocked(getTechnicianAccounts)
 const createAccountMock = vi.mocked(createTechnicianAccount)
-const deactivateAccountMock = vi.mocked(deactivateTechnicianAccount)
 const updateAccountMock = vi.mocked(updateTechnicianAccount)
+const deactivateAccountMock = vi.mocked(deactivateTechnicianAccount)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -88,6 +88,7 @@ describe('TechnicianAccountsPage', () => {
     const updated = {
       ...secondTechnician,
       first_name: 'Updated',
+      last_name: 'Operator',
       email: 'updated@example.test',
     }
     updateAccountMock.mockResolvedValue(updated)
@@ -95,13 +96,17 @@ describe('TechnicianAccountsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Second Technician' }))
     expect(await screen.findByRole('heading', { name: 'Edit Technician' })).toBeTruthy()
-    expect(screen.getByLabelText(/username.*read only/i).hasAttribute('readonly')).toBe(true)
-    expect(screen.getByLabelText(/role.*read only/i).hasAttribute('readonly')).toBe(true)
-
+    const username = screen.getByLabelText(/username.*read only/i)
+    const role = screen.getByLabelText(/role.*read only/i)
     const firstName = screen.getByLabelText(/first name/i)
+    const lastName = screen.getByLabelText(/last name/i)
     const email = screen.getByLabelText(/email address/i)
+    expect(username).toHaveProperty('readOnly', true)
+    expect(role).toHaveProperty('readOnly', true)
     await user.clear(firstName)
     await user.type(firstName, 'Updated')
+    await user.clear(lastName)
+    await user.type(lastName, 'Operator')
     await user.clear(email)
     await user.type(email, 'updated@example.test')
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
@@ -109,11 +114,12 @@ describe('TechnicianAccountsPage', () => {
     await waitFor(() => {
       expect(updateAccountMock).toHaveBeenCalledWith(2, {
         first_name: 'Updated',
-        last_name: 'Technician',
+        last_name: 'Operator',
         email: 'updated@example.test',
       })
     })
-    expect(await screen.findByRole('button', { name: 'Updated Technician' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Updated Operator' })).toBeTruthy()
+    expect(await screen.findByText('updated@example.test')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toContain('secondtech was updated successfully.')
   })
 
@@ -137,20 +143,19 @@ describe('TechnicianAccountsPage', () => {
     expect(screen.queryByText('secondtech was updated successfully.')).toBeNull()
   })
 
-  it('confirms and deactivates an account', async () => {
+  it('confirms and deactivates another account while protecting the current account', async () => {
     const user = userEvent.setup()
     deactivateAccountMock.mockResolvedValue({ ...secondTechnician, is_active: false })
     render(withAuth(<TechnicianAccountsPage />))
-    // Open the selected technician's edit modal
-    await user.click(
-      await screen.findByRole('button', { name: 'Second Technician' }))
-    // Confirm the modal opened before looking for its actions
-    expect(await screen.findByRole('heading', {
-      name: 'Edit Technician',})).toBeTruthy()
-    const deactivateButton = await screen.findByRole('button', {
-      name: 'Deactivate account',})
-    expect(deactivateButton).toBeTruthy()
-    await user.click(deactivateButton)
+
+    await user.click(await screen.findByRole('button', { name: 'Shop Technician' }))
+    expect(screen.queryByRole('button', { name: 'Deactivate account' })).toBeNull()
+    expect(deactivateAccountMock).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+
+    await user.click(screen.getByRole('button', { name: 'Second Technician' }))
+    await user.click(screen.getByRole('button', { name: 'Deactivate account' }))
+
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Deactivate account' }))
     await waitFor(() => expect(deactivateAccountMock).toHaveBeenCalledWith(2))
