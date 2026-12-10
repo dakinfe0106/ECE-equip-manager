@@ -8,6 +8,8 @@ import {
   createTechnicianAccount,
   deactivateTechnicianAccount,
   getTechnicianAccounts,
+  TechnicianAccountsError,
+  updateTechnicianAccount,
   type TechnicianAccount,
 } from '../features/users/api'
 
@@ -15,9 +17,16 @@ vi.mock('../features/users/api', () => ({
   createTechnicianAccount: vi.fn(),
   deactivateTechnicianAccount: vi.fn(),
   getTechnicianAccounts: vi.fn(),
+  updateTechnicianAccount: vi.fn(),
   TechnicianAccountsError: class TechnicianAccountsError extends Error {
-    status = 400
-    fields: Record<string, string[]> = {}
+    readonly status: number
+    readonly fields: Record<string, string[]>
+
+    constructor(status: number, message: string, fields: Record<string, string[]> = {}) {
+      super(message)
+      this.status = status
+      this.fields = fields
+    }
   },
 }))
 
@@ -35,6 +44,7 @@ afterEach(cleanup)
 
 const getAccountsMock = vi.mocked(getTechnicianAccounts)
 const createAccountMock = vi.mocked(createTechnicianAccount)
+const updateAccountMock = vi.mocked(updateTechnicianAccount)
 const deactivateAccountMock = vi.mocked(deactivateTechnicianAccount)
 
 beforeEach(() => {
@@ -73,14 +83,79 @@ describe('TechnicianAccountsPage', () => {
     expect(screen.getByRole('status').textContent).toContain('newtech was created successfully.')
   })
 
-  it('confirms and deactivates an account', async () => {
+  it('saves permitted edits, keeps username and role read-only, and updates the list', async () => {
+    const user = userEvent.setup()
+    const updated = {
+      ...secondTechnician,
+      first_name: 'Updated',
+      last_name: 'Operator',
+      email: 'updated@example.test',
+    }
+    updateAccountMock.mockResolvedValue(updated)
+    render(withAuth(<TechnicianAccountsPage />))
+
+    await user.click(await screen.findByRole('button', { name: 'Second Technician' }))
+    expect(await screen.findByRole('heading', { name: 'Edit Technician' })).toBeTruthy()
+    const username = screen.getByLabelText(/username.*read only/i)
+    const role = screen.getByLabelText(/role.*read only/i)
+    const firstName = screen.getByLabelText(/first name/i)
+    const lastName = screen.getByLabelText(/last name/i)
+    const email = screen.getByLabelText(/email address/i)
+    expect(username).toHaveProperty('readOnly', true)
+    expect(role).toHaveProperty('readOnly', true)
+    await user.clear(firstName)
+    await user.type(firstName, 'Updated')
+    await user.clear(lastName)
+    await user.type(lastName, 'Operator')
+    await user.clear(email)
+    await user.type(email, 'updated@example.test')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => {
+      expect(updateAccountMock).toHaveBeenCalledWith(2, {
+        first_name: 'Updated',
+        last_name: 'Operator',
+        email: 'updated@example.test',
+      })
+    })
+    expect(await screen.findByRole('button', { name: 'Updated Operator' })).toBeTruthy()
+    expect(await screen.findByText('updated@example.test')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('secondtech was updated successfully.')
+  })
+
+  it('shows field errors when a technician edit is rejected', async () => {
+    const user = userEvent.setup()
+    updateAccountMock.mockRejectedValue(new TechnicianAccountsError(
+      400,
+      'Correct the highlighted field.',
+      { email: ['This email address is invalid.'] },
+    ))
+    render(withAuth(<TechnicianAccountsPage />))
+
+    await user.click(await screen.findByRole('button', { name: 'Second Technician' }))
+    const firstName = screen.getByLabelText(/first name/i)
+    await user.clear(firstName)
+    await user.type(firstName, 'Changed')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    expect(await screen.findByText('This email address is invalid.')).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.queryByText('secondtech was updated successfully.')).toBeNull()
+  })
+
+  it('confirms and deactivates another account while protecting the current account', async () => {
     const user = userEvent.setup()
     deactivateAccountMock.mockResolvedValue({ ...secondTechnician, is_active: false })
     render(withAuth(<TechnicianAccountsPage />))
-    const deactivateButtons = await screen.findAllByRole('button', { name: 'Deactivate' })
-    expect(deactivateButtons).toHaveLength(1)
-    expect(screen.getByText('Current account')).toBeTruthy()
-    await user.click(deactivateButtons[0])
+
+    await user.click(await screen.findByRole('button', { name: 'Shop Technician' }))
+    expect(screen.queryByRole('button', { name: 'Deactivate account' })).toBeNull()
+    expect(deactivateAccountMock).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+
+    await user.click(screen.getByRole('button', { name: 'Second Technician' }))
+    await user.click(screen.getByRole('button', { name: 'Deactivate account' }))
+
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Deactivate account' }))
     await waitFor(() => expect(deactivateAccountMock).toHaveBeenCalledWith(2))

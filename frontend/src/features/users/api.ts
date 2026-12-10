@@ -22,6 +22,12 @@ export interface TechnicianAccountCreate {
   confirm_password: string
 }
 
+export interface TechnicianAccountUpdate {
+  first_name?: string
+  last_name?: string
+  email?: string
+}
+
 export class TechnicianAccountsError extends Error {
   readonly status: number
   readonly fields: Record<string, string[]>
@@ -58,6 +64,17 @@ export async function createTechnicianAccount(payload: TechnicianAccountCreate):
     body: JSON.stringify(payload),
   })
   if (!response.ok) throw await parseError(response, 'Could not create the technician account.')
+  return response.json() as Promise<TechnicianAccount>
+}
+
+export async function updateTechnicianAccount(id: number, payload: TechnicianAccountUpdate): Promise<TechnicianAccount> {
+  const csrfToken = await fetchCsrfToken()
+  const response = await sessionFetch(`${apiBaseUrl}/technicians/${id}/`, {
+    method: 'PATCH', credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw await parseError(response, 'Could not update the technician account.')
   return response.json() as Promise<TechnicianAccount>
 }
 
