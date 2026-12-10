@@ -125,27 +125,33 @@ describe('CompleteMaintenanceDialog', () => {
     expect(sentBody).toEqual({ end_date: '2026-11-05', outcome: 'Available' })
   })
 
-  it('retires the asset after the user confirms the warning', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('confirms retirement inline in the maintenance dialog', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
     const { onCompleted } = renderDialog()
 
     await userEvent.click(screen.getByLabelText(/Retire Asset/))
     await userEvent.click(screen.getByRole('button', { name: 'Confirm Completion' }))
+    const warning = screen.getByRole('alertdialog', { name: 'Retire this asset?' })
+    expect(warning.textContent).toContain('historical records will be preserved')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(sentBody).toBeUndefined()
 
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm retirement' }))
     await waitFor(() =>
       expect(onCompleted).toHaveBeenCalledWith(expect.anything(), 'Retired'),
     )
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Retire this asset?'))
     expect(sentBody).toMatchObject({ outcome: 'Retired' })
   })
 
-  it('sends nothing when the retire warning is declined', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+  it('keeps maintenance open without retiring when inline confirmation is cancelled', async () => {
     const { onCompleted } = renderDialog()
 
     await userEvent.click(screen.getByLabelText(/Retire Asset/))
     await userEvent.click(screen.getByRole('button', { name: 'Confirm Completion' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel retirement' }))
 
+    expect(screen.queryByRole('alertdialog', { name: 'Retire this asset?' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Confirm Completion' })).toBeTruthy()
     expect(sentBody).toBeUndefined()
     expect(onCompleted).not.toHaveBeenCalled()
   })

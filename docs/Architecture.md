@@ -202,7 +202,9 @@ The frontend uses:
 - ESLint
 - Vitest
 
-Tailwind CSS is configured through `@tailwindcss/vite` and `frontend/src/index.css`. React Router uses declarative routing with `BrowserRouter` and `frontend/src/AppRoutes.tsx`. `/login` is public and outside the sidebar layout. `/` shows the dashboard and `/assets` shows the assets page; `/assets/new` remains the asset creation route. `/borrowers` renders the API-backed borrower list for Technicians and Administrators, including borrower registration and detail editing. `/loans` shows loan history and supports checkout; return and extension workflows remain pending. `/maintenance` supports maintenance record workflows. `/analytics` renders availability, utilization, borrowing, and borrower reports for authenticated roles, including Faculty in read-only mode. `/import-export` provides annual borrower authorization-list import and inventory/lending Excel exports to Technicians and Administrators; equipment spreadsheet import remains pending. `/users` remains a role-guarded in-progress page. `/categories` and `/equipment-types` are no longer frontend routes; the backend lookups remain available. Application pages require a session and use the shared sidebar and header in `App.tsx`. The header shows the route name, backend role label, the first two letters of the display name (falling back to username), and a disabled notification placeholder. The page body scrolls below it. Unknown paths show a fallback page. The dashboard keeps inventory summaries and availability live, while clearly labelled synthetic lending previews fill the unfinished dashboard sections for Technicians and Administrators. These samples are frontend-only and do not create or query lending records.
+Tailwind CSS is configured through `@tailwindcss/vite` and `frontend/src/index.css`. React Router uses declarative routing with `BrowserRouter` and `frontend/src/AppRoutes.tsx`. `/login`, `/forgot-password`, and `/reset-password` are public and are outside the sidebar layout. `/` shows the dashboard and `/assets` shows the assets page; `/assets/new` remains the asset creation route. `/borrowers` renders the API-backed borrower list for Technicians and Administrators, including borrower registration, detail editing, and borrower-specific lending history. `/loans` provides loan history, general search, filters, pagination, checkout, returns, and extensions. Borrower Details can open Lending with an exact borrower UNB ID filter that can be cleared independently. `/maintenance` supports maintenance record workflows. `/analytics` renders availability, utilization, borrowing, and borrower reports for authenticated roles, including Faculty in read-only mode. `/import-export` provides annual borrower authorization-list import, equipment spreadsheet import, and inventory/lending Excel exports to Technicians and Administrators. `/settings` provides profile and password self-service for Technicians. `/users` provides active-Technician-only account management: listing active and inactive Technician accounts, creating equal-permission Technician accounts, editing permitted account details (first name, last name, and email), and deactivating accounts while preserving history; usernames and roles remain read-only, self-deactivation and deactivation of the last active Technician are blocked. `/categories` and `/equipment-types` are no longer frontend routes; the backend lookups remain available. Application pages require a session and use the shared sidebar and header in `App.tsx`. The header shows the route name, backend role label, the first two letters of the display name (falling back to username), and a disabled notification placeholder. The page body scrolls below it. Unknown paths show a fallback page.
+
+The dashboard fetches active inventory totals and availability from `/api/dashboard/` on each visit and offers Retry after an inventory request fails. Technicians and Administrators also see the live overdue count, upcoming returns, and recent lending activity from the Lending API. Lending loading and failure states are independent of inventory, and the overdue count uses a separate request from the lending panels.
 
 Frontend code conventions are in [Frontend-Standards.md](Frontend-Standards.md).
 
@@ -231,16 +233,7 @@ Reusable UI components should be created when the same pattern appears repeatedl
 
 React Router manages frontend navigation. Add routes in `frontend/src/AppRoutes.tsx` and use `Link` or `NavLink` for internal navigation. The frontend host must serve `index.html` for client-side routes on direct requests; API requests must still reach Django.
 
-In-progress routes (without business API integration) include:
-
-```text
-/import-export
-/users
-```
-
-The `/loans` route integrates read-only loan history and checkout; returns and
-extensions remain unimplemented. The `/maintenance` route integrates maintenance
-record creation, viewing, and completion.
+The `/loans` route integrates searchable and filterable loan history with checkout, returns, and extensions. The `/maintenance` route integrates maintenance record creation, viewing, and completion.
 
 The final route structure can evolve with the application.
 The planned pages and routes follow the approved UI design. See the route map in [UI-Design.md](UI-Design.md#2-pages-and-routes).
@@ -496,7 +489,7 @@ The application will initially use application-managed authentication through Dj
 
 Django session-based authentication will be used initially.
 
-The `users` app implements CSRF, login, logout, current-user, Technician profile, password-change, and password-reset endpoints. Credentials are checked by Django and sessions use its cookies. The frontend stores neither passwords nor authentication tokens in browser storage. Login, logout, password change, and password reset writes are CSRF-protected, including anonymous requests; the frontend refreshes its CSRF token after login.
+The `users` app implements CSRF, login, logout, current-user, Technician profile, password-change, password-reset, and Technician-account management endpoints. Only active Technicians can list, create, edit permitted profile fields on, or deactivate Technician accounts; account editing is limited to first name, last name, and email, while username and role remain read-only. The last active Technician is protected, and deactivation uses `is_active` without deleting history. The deployment command `python manage.py create_initial_technician` interactively provisions the first active Technician. Credentials are checked by Django and sessions use its cookies. The frontend stores neither passwords nor authentication tokens in browser storage. Login, logout, password change, and password reset writes are CSRF-protected, including anonymous requests; the frontend refreshes its CSRF token after login.
 
 React's `AuthProvider` checks the current user on startup and shares session state. `RequireAuth` holds protected routes behind the session check, redirects anonymous visitors to `/login`, and keeps permission checks on protected pages. Successful login always opens Dashboard (`/`), including after a visitor first opens another protected page. Stored return destinations are ignored; signed-in visitors to `/login` also go to Dashboard. Users with an existing valid session can still open other permitted pages directly. Session-check failures offer retry rather than assuming the visitor is signed out.
 

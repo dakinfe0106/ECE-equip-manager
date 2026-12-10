@@ -12,6 +12,7 @@ import InProgressPage from './pages/InProgressPage'
 import AnalyticsPage from './pages/AnalyticsPage'
 import ImportExportPage from './pages/ImportExportPage'
 import SettingsPage from './pages/SettingsPage'
+import TechnicianAccountsPage from './pages/TechnicianAccountsPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import { navigationItems } from './components/layout/navigation'
@@ -43,6 +44,7 @@ export default function AppRoutes() {
 
           <Route element={<RequireAuth roles={['TECHNICIAN']} />}>
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/users" element={<TechnicianAccountsPage />} />
           </Route>
 
           <Route
@@ -62,6 +64,7 @@ export default function AppRoutes() {
             .filter(
               (item) =>
                 item.inProgress
+                && item.path !== '/users'
                 && item.path !== '/maintenance'
                 && item.path !== '/borrowers'
                 && item.path !== '/loans'

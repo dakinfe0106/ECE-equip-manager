@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import PageIntro from '../components/ui/PageIntro'
 import Panel from '../components/ui/Panel'
 import AssetArchiveToggle from '../features/assets/components/AssetArchiveToggle'
@@ -10,7 +11,7 @@ import AssetViewBy from '../features/assets/components/AssetViewBy'
 import AddAssetAction from '../features/assets/components/AddAssetAction'
 import AssetDetails from '../features/assets/components/AssetDetails'
 import AddAssetModal from '../features/assets/components/AddAssetModal'
-import { fetchCategories, fetchEquipmentTypes, type AssetFilters, type AssetRecord, type CategoryOption, type EquipmentTypeOption } from '../features/assets/api'
+import { assetStatusLabels, fetchCategories, fetchEquipmentTypes, type AssetFilters, type AssetRecord, type AssetStatus, type CategoryOption, type EquipmentTypeOption } from '../features/assets/api'
 import { groupAssets, type AssetView } from '../features/assets/groupAssets'
 import useAllAssets from '../features/assets/hooks/useAllAssets'
 import useAssets from '../features/assets/hooks/useAssets'
@@ -20,7 +21,15 @@ const groupNames = { category: ['category', 'categories'], type: ['equipment typ
 export default function AssetsPage() {
   const [assetIdentifier, setAssetIdentifier] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
-  const [filters, setFilters] = useState<AssetFilters>({})
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawStatus = searchParams.get('status')
+  const status = Object.keys(assetStatusLabels).find((value) => value === rawStatus) as AssetStatus | undefined
+  const rawExcludeRetired = searchParams.get('exclude_retired')
+  const excludeRetired = rawExcludeRetired === 'true'
+  const [otherFilters, setOtherFilters] = useState<
+    Omit<AssetFilters, 'status' | 'excludeRetired'>
+  >({})
+  const filters = { ...otherFilters, status, excludeRetired }
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [equipmentTypes, setEquipmentTypes] = useState<EquipmentTypeOption[]>([])
   const [isLoadingOptions, setIsLoadingOptions] = useState(true)
@@ -74,6 +83,26 @@ export default function AssetsPage() {
     }
   }
 
+  const filterKey = `${status ?? ''}:${excludeRetired}`
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey)
+  if (previousFilterKey !== filterKey) {
+    setPreviousFilterKey(filterKey)
+    setSelectedAssetId(null)
+    setCreatedAsset(null)
+  }
+
+  const loadFilters = useEffectEvent(() => {
+    if (view === 'list') {
+      void list.loadAssets(1, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
+  })
+
+  useEffect(() => {
+    loadFilters()
+  }, [status, excludeRetired])
+
   const changeView = (nextView: AssetView) => {
     // Category and Equipment Type group the same assets, so switching between them needs no request.
     if (nextView === view || (nextView !== 'list' && view !== 'list')) {
@@ -97,15 +126,29 @@ export default function AssetsPage() {
     load(1, '')
   }
 
-  const applyFilters = (nextFilters: AssetFilters) => {
-    setFilters(nextFilters)
-    load(1, appliedSearch, nextFilters)
+  const applyFilters = ({
+    status: nextStatus,
+    excludeRetired: nextExcludeRetired = false,
+    ...nextFilters
+  }: AssetFilters) => {
+    setOtherFilters(nextFilters)
+    if (
+      nextStatus !== (rawStatus ?? undefined)
+      || (nextExcludeRetired ? rawExcludeRetired !== 'true' : rawExcludeRetired !== null)
+    ) {
+      const params = new URLSearchParams(searchParams)
+      if (nextStatus) params.set('status', nextStatus)
+      else params.delete('status')
+      if (nextExcludeRetired) params.set('exclude_retired', 'true')
+      else params.delete('exclude_retired')
+      setSearchParams(params)
+    }
+    if (nextStatus === status && nextExcludeRetired === excludeRetired) {
+      load(1, appliedSearch, { ...nextFilters, status, excludeRetired })
+    }
   }
 
-  const resetFilters = () => {
-    setFilters({})
-    load(1, appliedSearch, {})
-  }
+  const resetFilters = () => applyFilters({})
 
   // Keeps the user's page, search, and filters, and keeps the new asset visible.
   const handleAssetCreated = (asset: AssetRecord) => {
@@ -122,6 +165,11 @@ export default function AssetsPage() {
   const replaceAsset = (updatedAsset: AssetRecord) => {
     list.replaceAsset(updatedAsset)
     all.replaceAsset(updatedAsset)
+    if (view === 'list') {
+      void list.loadAssets(1, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
   }
 
   return (
@@ -143,6 +191,7 @@ export default function AssetsPage() {
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden" label="Asset search results">
         <AssetArchiveToggle />
         <AssetSearchToolbar
+          key={`${status ?? ''}:${excludeRetired}`}
           assetIdentifier={assetIdentifier}
           isLoading={shown.isLoading}
           onAssetIdentifierChange={setAssetIdentifier}
@@ -199,7 +248,7 @@ export default function AssetsPage() {
           errorMessage={shown.errorMessage}
           groups={groups}
           isLoading={shown.isLoading}
-          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId)}
+          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId || filters.status)}
           onSelectAsset={setSelectedAssetId}
           selectedAssetId={selectedAssetId}
         />

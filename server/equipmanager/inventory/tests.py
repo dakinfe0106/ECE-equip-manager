@@ -248,6 +248,67 @@ def test_asset_list_rejects_invalid_status_filter(authenticated_client):
     assert "status" in response.data
 
 
+def test_asset_list_can_exclude_retired_without_hiding_other_statuses(
+    authenticated_client, asset_record, inventory_type
+):
+    on_loan = Asset.objects.create(
+        type=inventory_type,
+        asset_identifier="SHOP-002",
+        name="On loan drill",
+        status=Asset.Status.ON_LOAN,
+    )
+    under_maintenance = Asset.objects.create(
+        type=inventory_type,
+        asset_identifier="SHOP-003",
+        name="Drill under maintenance",
+        status=Asset.Status.UNDER_MAINTENANCE,
+    )
+    retired = Asset.objects.create(
+        type=inventory_type,
+        asset_identifier="SHOP-004",
+        name="Retired drill",
+        status=Asset.Status.RETIRED,
+    )
+    archived = Asset.objects.create(
+        type=inventory_type,
+        asset_identifier="SHOP-005",
+        name="Archived drill",
+        is_deleted=True,
+    )
+
+    default_response = authenticated_client.get("/api/assets/")
+    active_response = authenticated_client.get(
+        "/api/assets/", {"exclude_retired": "true"}
+    )
+    explicit_false_response = authenticated_client.get(
+        "/api/assets/", {"exclude_retired": "false"}
+    )
+
+    assert default_response.status_code == 200
+    assert default_response.data["count"] == 4
+    assert active_response.status_code == 200
+    assert {
+        row["asset_id"] for row in active_response.data["results"]
+    } == {asset_record.asset_id, on_loan.asset_id, under_maintenance.asset_id}
+    assert active_response.data["count"] == 3
+    assert retired.asset_id not in {
+        row["asset_id"] for row in active_response.data["results"]
+    }
+    assert archived.asset_id not in {
+        row["asset_id"] for row in default_response.data["results"]
+    }
+    assert explicit_false_response.data["count"] == 4
+
+
+def test_asset_list_rejects_invalid_retired_exclusion_filter(authenticated_client):
+    response = authenticated_client.get(
+        "/api/assets/", {"exclude_retired": "sometimes"}
+    )
+
+    assert response.status_code == 400
+    assert "exclude_retired" in response.data
+
+
 def test_asset_list_search_matches_name_case_insensitively(
     authenticated_client, asset_record
 ):

@@ -21,6 +21,12 @@ import type { AssetRecord } from '../features/assets/api'
 import AssetDetails from '../features/assets/components/AssetDetails'
 import AssetTable from '../features/assets/components/AssetTable'
 import { technicianAuth, withAuth } from './authTestUtils'
+import { MemoryRouter } from 'react-router'
+import type { ReactNode } from 'react'
+
+const withRouterAuth = (...args: Parameters<typeof withAuth>): ReactNode => (
+  <MemoryRouter>{withAuth(...args)}</MemoryRouter>
+)
 
 function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
   return {
@@ -46,7 +52,7 @@ function renderAssetDetails(onClose = vi.fn()) {
   const user = userEvent.setup()
 
   render(
-    withAuth(
+    withRouterAuth(
       <AssetDetails
         asset={makeAsset()}
         onAssetUpdated={noop}
@@ -86,7 +92,7 @@ describe('AssetDetails modal', () => {
 
     render(
       <StrictMode>
-        {withAuth(
+        {withRouterAuth(
           <AssetDetails
             asset={makeAsset()}
             onAssetUpdated={noop}
@@ -104,7 +110,7 @@ describe('AssetDetails modal', () => {
 
   it('shows every field required by the acceptance criteria', () => {
     const html = renderToString(
-      withAuth(
+      withRouterAuth(
         <AssetDetails
           asset={makeAsset()}
           onAssetUpdated={noop}
@@ -139,14 +145,14 @@ describe('AssetDetails modal', () => {
     // Serial Number is optional and editable.
     expect(html).toContain('Serial Number')
 
-    // Verify history placeholders.
+    // Lending history is a link; the maintenance history is listed below the form.
     expect(html).toContain('View Lending History')
-    expect(html).toContain('View Maintenance History')
+    expect(html).not.toContain('View Maintenance History')
   })
 
   it('says when the acquisition date is missing', () => {
     const html = renderToString(
-      withAuth(
+      withRouterAuth(
         <AssetDetails
           asset={makeAsset({ acquisition_date: null })}
           onAssetUpdated={noop}
@@ -168,7 +174,7 @@ describe('AssetDetails modal', () => {
     ]
 
     const html = renderToString(
-      withAuth(
+      withRouterAuth(
         <AssetDetails
           asset={asset}
           onAssetUpdated={noop}
@@ -186,7 +192,7 @@ describe('AssetDetails modal', () => {
     asset.equipment_type.required_certifications = []
 
     const html = renderToString(
-      withAuth(
+      withRouterAuth(
         <AssetDetails
           asset={asset}
           onAssetUpdated={noop}
@@ -316,7 +322,7 @@ describe('AssetTable', () => {
     const update = vi.spyOn(assetsApi, 'updateAsset').mockResolvedValue(updated)
     const onAssetUpdated = vi.fn()
     const user = userEvent.setup()
-    render(withAuth(
+    render(withRouterAuth(
       <AssetDetails asset={makeAsset()} onAssetUpdated={onAssetUpdated} onClose={noop} />,
     ))
 
@@ -338,11 +344,11 @@ describe('AssetTable', () => {
       user: { ...technicianAuth.user!, role: 'FACULTY' as const, role_label: 'Faculty' },
     }
 
-    const withSerial = renderToString(withAuth(
+    const withSerial = renderToString(withRouterAuth(
       <AssetDetails asset={makeAsset({ serial_number: 'DS1ZA123' })} onAssetUpdated={noop} onClose={noop} />,
       viewOnly,
     ))
-    const withoutSerial = renderToString(withAuth(
+    const withoutSerial = renderToString(withRouterAuth(
       <AssetDetails asset={makeAsset()} onAssetUpdated={noop} onClose={noop} />,
       viewOnly,
     ))
@@ -362,7 +368,7 @@ describe('AssetTable', () => {
     }
 
     const html = renderToString(
-      withAuth(
+      withRouterAuth(
         <AssetDetails
           asset={makeAsset()}
           onAssetUpdated={noop}
