@@ -45,14 +45,14 @@ describe('Sidebar navigation', () => {
 })
 
 describe('Demo page routes', () => {
-  it.each([
-    ['/users', 'Technician Accounts'],
-  ])('renders an honest placeholder at %s', (path, title) => {
-    const html = pageHtml(path)
+  it('renders the Technician Accounts page instead of an in-progress placeholder', () => {
+    const html = pageHtml('/users')
     const container = document.createElement('div')
     container.innerHTML = html
-    expect(within(container).getByRole('heading', { name: title, level: 1 })).toBeTruthy()
-    expect(within(container).getByText('This page is still in progress.')).toBeTruthy()
+    expect(within(container).getByRole('heading', { name: 'Technician Accounts', level: 1 })).toBeTruthy()
+    expect(within(container).getByRole('button', { name: /add technician/i })).toBeTruthy()
+    expect(within(container).getByText('Loading technician accounts…')).toBeTruthy()
+    expect(within(container).queryByText('This page is still in progress.')).toBeNull()
     expect(within(container).getByRole('banner', { name: 'Application header' })).toBeTruthy()
   })
 

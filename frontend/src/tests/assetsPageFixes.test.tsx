@@ -38,6 +38,7 @@ const server = setupServer(
     const categoryId = params.get('category_id')
     const equipmentTypeId = params.get('equipment_type_id')
     const status = params.get('status')
+    const excludeRetired = params.get('exclude_retired') === 'true'
     const matches = db
       .filter((asset) =>
         `${asset.asset_identifier} ${asset.name}`.toLowerCase().includes(search),
@@ -45,6 +46,7 @@ const server = setupServer(
       .filter((asset) => !categoryId || String(asset.equipment_type.category.category_id) === categoryId)
       .filter((asset) => !equipmentTypeId || String(asset.equipment_type.type_id) === equipmentTypeId)
       .filter((asset) => !status || asset.status === status)
+      .filter((asset) => !excludeRetired || asset.status !== 'Retired')
       .sort((a, b) => a.asset_id - b.asset_id)
     return HttpResponse.json({
       count: matches.length,
@@ -84,8 +86,10 @@ const server = setupServer(
   http.get(`${apiBaseUrl}/certifications/`, () => HttpResponse.json([])),
 )
 
-function renderAssetsPage() {
-  return render(<MemoryRouter>{withAuth(<AssetsPage />)}</MemoryRouter>)
+function renderAssetsPage(path = '/') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>{withAuth(<AssetsPage />)}</MemoryRouter>,
+  )
 }
 
 async function addAsset(user: ReturnType<typeof userEvent.setup>, identifier: string, name: string) {
@@ -293,6 +297,36 @@ describe('Assets page status filter', () => {
       ['Under_Maintenance', 'Under Maintenance'],
       ['Retired', 'Retired'],
     ])
+  })
+})
+
+describe('Assets page retired filter', () => {
+  it('shows all non-retired statuses from the dashboard link and can reset the filter', async () => {
+    const user = userEvent.setup()
+    db = [
+      makeAsset(1),
+      { ...makeAsset(2), status: 'On_Loan' },
+      { ...makeAsset(3), status: 'Under_Maintenance' },
+      { ...makeAsset(4), status: 'Retired' },
+    ]
+    renderAssetsPage('/assets?exclude_retired=true')
+
+    await screen.findByText('Showing 1–3 of 3 assets')
+    expect(requested.at(-1)?.get('exclude_retired')).toBe('true')
+    expect(screen.getByText('Asset 1')).toBeTruthy()
+    expect(screen.getByText('Asset 2')).toBeTruthy()
+    expect(screen.getByText('Asset 3')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'View details for asset A-004' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /Filters/ }))
+    expect(
+      (screen.getByRole('checkbox', { name: 'Exclude retired assets' }) as HTMLInputElement).checked,
+    ).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+
+    await screen.findByText('Showing 1–4 of 4 assets')
+    expect(requested.at(-1)?.has('exclude_retired')).toBe(false)
+    expect(screen.getByRole('button', { name: 'View details for asset A-004' })).toBeTruthy()
   })
 })
 

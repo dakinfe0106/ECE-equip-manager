@@ -781,7 +781,6 @@ export default function AssetDetails({
                 {lifecycleAction === 'retire' ? 'Retire Asset' : 'Reactivate Asset'}
               </button>
             )}
-
             {canUseLending && (
               <button
                 className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"

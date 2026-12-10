@@ -42,6 +42,10 @@ export default function CompleteMaintenanceDialog({
   const [outcome, setOutcome] = useState<MaintenanceOutcome | ''>('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const [showRetireConfirmation, setShowRetireConfirmation] = useState(false)
+  const retirementCancelRef = useRef<HTMLButtonElement>(null)
+  const completionButtonRef = useRef<HTMLButtonElement>(null)
+  const retirementConfirmationWasOpen = useRef(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -53,30 +57,26 @@ export default function CompleteMaintenanceDialog({
     }
   }, [])
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!outcome) {
-      setErrorMessage('Select a maintenance outcome before confirming completion.')
-      return
+  useEffect(() => {
+    if (showRetireConfirmation) {
+      retirementConfirmationWasOpen.current = true
+      retirementCancelRef.current?.focus()
+    } else if (retirementConfirmationWasOpen.current) {
+      retirementConfirmationWasOpen.current = false
+      completionButtonRef.current?.focus()
     }
-    if (
-      outcome === 'Retired'
-      && !window.confirm(
-        'Retire this asset? It will no longer be available for lending, but all historical records will be preserved.',
-      )
-    ) {
-      return
-    }
+  }, [showRetireConfirmation])
 
+  const complete = async (completionOutcome: MaintenanceOutcome) => {
     setIsSubmitting(true)
     setErrorMessage('')
     try {
       const completed = await completeMaintenanceRecord(
         record.maintenance_id,
         endDate,
-        outcome,
+        completionOutcome,
       )
-      onCompleted(completed, outcome)
+      onCompleted(completed, completionOutcome)
     } catch (error) {
       setErrorMessage(
         describeMaintenanceError(error, 'complete the maintenance record'),
@@ -86,6 +86,20 @@ export default function CompleteMaintenanceDialog({
     }
   }
 
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!outcome) {
+      setErrorMessage('Select a maintenance outcome before confirming completion.')
+      return
+    }
+    if (outcome === 'Retired') {
+      setShowRetireConfirmation(true)
+      return
+    }
+
+    await complete(outcome)
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -93,7 +107,11 @@ export default function CompleteMaintenanceDialog({
       aria-labelledby="complete-maintenance-title"
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        if (showRetireConfirmation) {
+          setShowRetireConfirmation(false)
+        } else {
+          onClose()
+        }
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose()
@@ -135,6 +153,7 @@ export default function CompleteMaintenanceDialog({
               required
               min={record.start_date}
               max={today}
+              disabled={isSubmitting || showRetireConfirmation}
               value={endDate}
               onChange={(event) => {
                 setEndDate(event.target.value)
@@ -157,6 +176,7 @@ export default function CompleteMaintenanceDialog({
                   name="maintenance-outcome"
                   value={option.value}
                   checked={outcome === option.value}
+                  disabled={isSubmitting || showRetireConfirmation}
                   onChange={() => {
                     setOutcome(option.value)
                     setErrorMessage('')
@@ -169,6 +189,51 @@ export default function CompleteMaintenanceDialog({
               </label>
             ))}
           </fieldset>
+          {showRetireConfirmation && (
+            <section
+              className="col-span-full rounded-lg border border-warning/30 bg-warning-soft px-4 py-3"
+              role="alertdialog"
+              aria-labelledby="retire-confirmation-title"
+              aria-describedby="retire-confirmation-description"
+            >
+              <h3
+                className="m-0 text-[13px] font-semibold text-heading"
+                id="retire-confirmation-title"
+              >
+                Retire this asset?
+              </h3>
+              <p
+                className="mb-0 mt-1 text-[12px] text-body"
+                id="retire-confirmation-description"
+              >
+                It will no longer be available for lending, but all historical records will be preserved.
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  className="min-h-9 rounded-lg border border-input bg-white px-4 text-[12px] font-semibold text-body hover:bg-page"
+                  type="button"
+                  ref={retirementCancelRef}
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setShowRetireConfirmation(false)
+                  }}
+                >
+                  Cancel retirement
+                </button>
+                <button
+                  className="min-h-9 rounded-lg bg-danger px-4 text-[12px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setShowRetireConfirmation(false)
+                    void complete('Retired')
+                  }}
+                >
+                  {isSubmitting ? 'Retiring…' : 'Confirm retirement'}
+                </button>
+              </div>
+            </section>
+          )}
           {errorMessage && (
             <div
               className="col-span-full flex flex-col gap-0.5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[12px] text-danger"
@@ -190,9 +255,10 @@ export default function CompleteMaintenanceDialog({
             Cancel
           </button>
           <button
+            ref={completionButtonRef}
             className="min-h-9 rounded-lg bg-primary px-4 text-[12px] font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
             type="submit"
-            disabled={isSubmitting || !endDate || !outcome}
+            disabled={isSubmitting || !endDate || !outcome || showRetireConfirmation}
           >
             {isSubmitting ? 'Saving…' : 'Confirm Completion'}
           </button>

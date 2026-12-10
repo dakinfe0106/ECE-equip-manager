@@ -9,11 +9,11 @@ import * as maintenanceApi from '../features/maintenance/api'
 import { technicianAuth, withAuth } from './authTestUtils'
 import { MemoryRouter } from 'react-router'
 import type { ReactNode } from 'react'
+import type { AuthState } from '../features/auth/AuthContext'
 
 const withRouterAuth = (...args: Parameters<typeof withAuth>): ReactNode => (
   <MemoryRouter>{withAuth(...args)}</MemoryRouter>
 )
-import type { AuthState } from '../features/auth/AuthContext'
 
 function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
   return {

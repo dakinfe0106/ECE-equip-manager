@@ -36,17 +36,22 @@ export default function AssetSearchToolbar({
   const [categoryId, setCategoryId] = useState('')
   const [equipmentTypeId, setEquipmentTypeId] = useState('')
   const [status, setStatus] = useState<AssetStatus | ''>('')
+  const [excludeRetired, setExcludeRetired] = useState(false)
   const selectedCategoryId = categoryId ? Number(categoryId) : null
   const availableTypes = selectedCategoryId
     ? equipmentTypes.filter((type) => type.category_id === selectedCategoryId)
     : equipmentTypes
   const activeFilterCount =
-    Number(Boolean(filters.categoryId)) + Number(Boolean(filters.equipmentTypeId)) + Number(Boolean(filters.status))
+    Number(Boolean(filters.categoryId))
+    + Number(Boolean(filters.equipmentTypeId))
+    + Number(Boolean(filters.status))
+    + Number(Boolean(filters.excludeRetired))
 
   function openFilters() {
     setCategoryId(filters.categoryId?.toString() ?? '')
     setEquipmentTypeId(filters.equipmentTypeId?.toString() ?? '')
     setStatus(filters.status ?? '')
+    setExcludeRetired(filters.excludeRetired ?? false)
     setIsFilterOpen(true)
   }
 
@@ -77,6 +82,7 @@ export default function AssetSearchToolbar({
     setCategoryId('')
     setEquipmentTypeId('')
     setStatus('')
+    setExcludeRetired(false)
     onResetFilters()
     setIsFilterOpen(false)
   }
@@ -188,13 +194,26 @@ export default function AssetSearchToolbar({
               <select
                 className="min-h-9 rounded-md border border-input bg-white px-2 text-xs"
                 value={status}
-                onChange={(event) => setStatus(event.target.value as AssetStatus | '')}
+                onChange={(event) => {
+                  const nextStatus = event.target.value as AssetStatus | ''
+                  setStatus(nextStatus)
+                  if (nextStatus === 'Retired') setExcludeRetired(false)
+                }}
               >
                 <option value="">All statuses</option>
                 {(Object.keys(assetStatusLabels) as AssetStatus[]).map((value) => (
                   <option key={value} value={value}>{assetStatusLabels[value]}</option>
                 ))}
               </select>
+            </label>
+            <label className="mb-4 flex items-center gap-2 text-xs font-medium text-body">
+              <input
+                type="checkbox"
+                checked={excludeRetired}
+                disabled={status === 'Retired'}
+                onChange={(event) => setExcludeRetired(event.target.checked)}
+              />
+              Exclude retired assets
             </label>
             {filterError && <p className="mb-3 text-xs text-danger" role="alert">{filterError}</p>}
             <div className="flex justify-between gap-2">
@@ -209,6 +228,7 @@ export default function AssetSearchToolbar({
                     categoryId: categoryId ? Number(categoryId) : null,
                     equipmentTypeId: equipmentTypeId ? Number(equipmentTypeId) : null,
                     status: status || undefined,
+                    excludeRetired,
                   })
                   setIsFilterOpen(false)
                 }}
