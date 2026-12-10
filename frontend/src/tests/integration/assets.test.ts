@@ -67,6 +67,18 @@ describe('Assets API client with mocked HTTP', () => {
         expect(params.get('equipment_type_id')).toBe('9');
     });
 
+    it('sends the retired exclusion filter with the asset query', async () => {
+        let requestedUrl = '';
+        server.use(http.get(`${apiBaseUrl}/assets/`, ({ request }) => {
+            requestedUrl = request.url;
+            return HttpResponse.json({ count: 1, next: null, previous: null, results: [asset] });
+        }));
+
+        await fetchAssets(1, '', { excludeRetired: true });
+
+        expect(new URL(requestedUrl).searchParams.get('exclude_retired')).toBe('true');
+    });
+
     it('reports authorization failures from the backend', async () => {
         server.use(http.get(`${apiBaseUrl}/assets/`, () => new HttpResponse(null, { status: 403 })));
 

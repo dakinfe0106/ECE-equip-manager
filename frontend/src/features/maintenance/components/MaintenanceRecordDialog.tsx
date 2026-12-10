@@ -30,6 +30,8 @@ interface MaintenanceRecordDialogProps {
   onUpdated?: (updated: MaintenanceRecord) => void
   onComplete?: () => void
   preselectedAsset?: PreselectedMaintenanceAsset
+  // Why the asset is preselected: a damaged return (default) or Start Maintenance in Asset Details.
+  preselectedFrom?: 'return' | 'asset'
 }
 
 const priorities: MaintenancePriority[] = ['Low', 'Medium', 'High', 'Urgent']
@@ -67,6 +69,7 @@ export default function MaintenanceRecordDialog({
   onUpdated,
   onComplete,
   preselectedAsset,
+  preselectedFrom = 'return',
 }: MaintenanceRecordDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const isCreate = mode === 'create'
@@ -303,15 +306,17 @@ export default function MaintenanceRecordDialog({
               {preselectedAsset ? (
                 <div className="col-span-full flex flex-col gap-1.5 text-[11px]">
                   <span className="font-semibold text-muted">
-                    Returned equipment
+                    {preselectedFrom === 'return' ? 'Returned equipment' : 'Equipment'}
                   </span>
                   <div className="min-h-10 rounded-lg border border-input bg-page px-3 py-2.5 text-[12px] text-body">
                     {preselectedAsset.asset_identifier} · {preselectedAsset.name}
                   </div>
-                  <span className="text-[10px] font-normal text-muted">
-                    This equipment was returned as damaged and is already marked
-                    Under Maintenance.
-                  </span>
+                  {preselectedFrom === 'return' && (
+                    <span className="text-[10px] font-normal text-muted">
+                      This equipment was returned as damaged and is already marked
+                      Under Maintenance.
+                    </span>
+                  )}
                 </div>
               ) : (
                 <>

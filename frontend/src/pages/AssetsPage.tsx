@@ -24,8 +24,12 @@ export default function AssetsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const rawStatus = searchParams.get('status')
   const status = Object.keys(assetStatusLabels).find((value) => value === rawStatus) as AssetStatus | undefined
-  const [otherFilters, setOtherFilters] = useState<Omit<AssetFilters, 'status'>>({})
-  const filters = { ...otherFilters, status }
+  const rawExcludeRetired = searchParams.get('exclude_retired')
+  const excludeRetired = rawExcludeRetired === 'true'
+  const [otherFilters, setOtherFilters] = useState<
+    Omit<AssetFilters, 'status' | 'excludeRetired'>
+  >({})
+  const filters = { ...otherFilters, status, excludeRetired }
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [equipmentTypes, setEquipmentTypes] = useState<EquipmentTypeOption[]>([])
   const [isLoadingOptions, setIsLoadingOptions] = useState(true)
@@ -79,14 +83,15 @@ export default function AssetsPage() {
     }
   }
 
-  const [previousStatus, setPreviousStatus] = useState(status)
-  if (previousStatus !== status) {
-    setPreviousStatus(status)
+  const filterKey = `${status ?? ''}:${excludeRetired}`
+  const [previousFilterKey, setPreviousFilterKey] = useState(filterKey)
+  if (previousFilterKey !== filterKey) {
+    setPreviousFilterKey(filterKey)
     setSelectedAssetId(null)
     setCreatedAsset(null)
   }
 
-  const loadStatus = useEffectEvent(() => {
+  const loadFilters = useEffectEvent(() => {
     if (view === 'list') {
       void list.loadAssets(1, appliedSearch, filters)
     } else {
@@ -95,8 +100,8 @@ export default function AssetsPage() {
   })
 
   useEffect(() => {
-    loadStatus()
-  }, [status])
+    loadFilters()
+  }, [status, excludeRetired])
 
   const changeView = (nextView: AssetView) => {
     // Category and Equipment Type group the same assets, so switching between them needs no request.
@@ -121,16 +126,25 @@ export default function AssetsPage() {
     load(1, '')
   }
 
-  const applyFilters = ({ status: nextStatus, ...nextFilters }: AssetFilters) => {
+  const applyFilters = ({
+    status: nextStatus,
+    excludeRetired: nextExcludeRetired = false,
+    ...nextFilters
+  }: AssetFilters) => {
     setOtherFilters(nextFilters)
-    if (nextStatus !== (rawStatus ?? undefined)) {
+    if (
+      nextStatus !== (rawStatus ?? undefined)
+      || (nextExcludeRetired ? rawExcludeRetired !== 'true' : rawExcludeRetired !== null)
+    ) {
       const params = new URLSearchParams(searchParams)
       if (nextStatus) params.set('status', nextStatus)
       else params.delete('status')
+      if (nextExcludeRetired) params.set('exclude_retired', 'true')
+      else params.delete('exclude_retired')
       setSearchParams(params)
     }
-    if (nextStatus === status) {
-      load(1, appliedSearch, { ...nextFilters, status })
+    if (nextStatus === status && nextExcludeRetired === excludeRetired) {
+      load(1, appliedSearch, { ...nextFilters, status, excludeRetired })
     }
   }
 
@@ -151,6 +165,11 @@ export default function AssetsPage() {
   const replaceAsset = (updatedAsset: AssetRecord) => {
     list.replaceAsset(updatedAsset)
     all.replaceAsset(updatedAsset)
+    if (view === 'list') {
+      void list.loadAssets(1, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
   }
 
   return (
@@ -172,7 +191,7 @@ export default function AssetsPage() {
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden" label="Asset search results">
         <AssetArchiveToggle />
         <AssetSearchToolbar
-          key={status}
+          key={`${status ?? ''}:${excludeRetired}`}
           assetIdentifier={assetIdentifier}
           isLoading={shown.isLoading}
           onAssetIdentifierChange={setAssetIdentifier}
@@ -229,7 +248,7 @@ export default function AssetsPage() {
           errorMessage={shown.errorMessage}
           groups={groups}
           isLoading={shown.isLoading}
-          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId)}
+          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId || filters.status)}
           onSelectAsset={setSelectedAssetId}
           selectedAssetId={selectedAssetId}
         />
