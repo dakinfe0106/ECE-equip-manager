@@ -4,7 +4,7 @@ from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import generics, serializers, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -31,6 +31,7 @@ from .serializers import (
     EquipmentTypeLookupSerializer,
     EquipmentTypeSerializer,
 )
+from .services import AssetLifecycleRuleError, reactivate_asset, retire_asset
 
 
 class AssetPagination(PageNumberPagination):
@@ -365,6 +366,33 @@ class AssetDetail(generics.RetrieveUpdateAPIView):
                 {"asset_identifier": "Asset ID cannot be changed after creation."}
             )
         return super().update(request, *args, **kwargs)
+
+
+class AssetLifecycleAction(APIView):
+    """POST-only status change handled by an inventory service (#131)."""
+
+    permission_classes = (InventoryRolePermissions,)
+    queryset = Asset.objects.all()
+    service = None
+
+    def post(self, request, pk):
+        try:
+            asset = type(self).service(asset_id=pk)
+        except AssetLifecycleRuleError as exc:
+            raise ValidationError(
+                {field: [message] for field, message in exc.detail.items()}
+            ) from exc
+        except Asset.DoesNotExist as exc:
+            raise NotFound("The asset does not exist.") from exc
+        return Response(AssetSerializer(asset).data)
+
+
+class AssetRetire(AssetLifecycleAction):
+    service = retire_asset
+
+
+class AssetReactivate(AssetLifecycleAction):
+    service = reactivate_asset
 
 
 

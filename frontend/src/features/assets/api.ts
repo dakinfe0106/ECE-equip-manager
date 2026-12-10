@@ -279,3 +279,11 @@ export async function updateAsset(
   }
   return response.json()
 }
+
+export function retireAsset(assetId: number): Promise<AssetRecord> {
+  return postJson(`/assets/${assetId}/retire/`, {}, 'Asset retirement')
+}
+
+export function reactivateAsset(assetId: number): Promise<AssetRecord> {
+  return postJson(`/assets/${assetId}/reactivate/`, {}, 'Asset reactivation')
+}
