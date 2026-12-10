@@ -42,6 +42,7 @@ const availableAsset = {
             category_id: 1,
             name: 'Testing Equipment',
         },
+        required_certifications: [],
     },
 }
 
@@ -66,6 +67,7 @@ const borrowerDetails = {
     unresolved_damage_flag_count: 0,
     damage_warning_level: 'no_warning',
     damage_eligible: true,
+    certifications: [],
 }
 
 const createdLoan: LoanRecord = {
@@ -218,6 +220,41 @@ describe('CheckoutModal integration', () => {
         ).toBeNull()
     })
 
+    it('prefills the requested asset only when it is available', async () => {
+        render(
+            <CheckoutModal
+                initialAssetId="104"
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+
+        expect(await screen.findByLabelText('Asset *')).toHaveProperty(
+            'value',
+            '104',
+        )
+    })
+
+    it('does not preselect an asset that is no longer available', async () => {
+        render(
+            <CheckoutModal
+                initialAssetId="101"
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+
+        expect(await screen.findByLabelText('Asset *')).toHaveProperty(
+            'value',
+            '',
+        )
+        expect(
+            screen.getByText(
+                'The selected asset is no longer available for checkout.',
+            ),
+        ).toBeTruthy()
+    })
+
     it('shows an empty-state message when no assets are available', async () => {
         server.use(
             http.get(`${apiBaseUrl}/assets/`, () =>
@@ -250,7 +287,7 @@ describe('CheckoutModal integration', () => {
         ).toHaveProperty('disabled', true)
     })
 
-    it('submits the correct checkout data and reports success', async () => {
+    it('allows checkout when the selected equipment has no certification requirements', async () => {
         const onSuccess = vi.fn()
         let requestBody: unknown
 
@@ -273,6 +310,13 @@ describe('CheckoutModal integration', () => {
 
         const user = await fillCheckoutForm()
 
+        expect(
+            screen.getByText('No required certifications are recorded for this equipment type.'),
+        ).toBeTruthy()
+        expect(
+            screen.getByRole('button', { name: 'Confirm Checkout' }),
+        ).toHaveProperty('disabled', false)
+
         await user.click(
             screen.getByRole('button', {
                 name: 'Confirm Checkout',
@@ -288,6 +332,97 @@ describe('CheckoutModal integration', () => {
             borrower_id: 5,
             expected_return_date: '2030-01-01',
         })
+    })
+
+    it('shows missing names and disables checkout when some required certifications are unassigned', async () => {
+        server.use(
+            http.get(`${apiBaseUrl}/assets/`, () =>
+                HttpResponse.json({
+                    count: 1,
+                    next: null,
+                    previous: null,
+                    results: [{
+                        ...availableAsset,
+                        equipment_type: {
+                            ...availableAsset.equipment_type,
+                            required_certifications: [
+                                { certification_id: 1, name: 'WHMIS' },
+                                { certification_id: 2, name: 'First Aid' },
+                            ],
+                        },
+                    }],
+                }),
+            ),
+            http.get(`${apiBaseUrl}/borrowers/5/`, () =>
+                HttpResponse.json({
+                    ...borrowerDetails,
+                    certifications: [{ certification_id: 1, name: 'WHMIS' }],
+                }),
+            ),
+        )
+
+        render(
+            <CheckoutModal
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+
+        await fillCheckoutForm()
+
+        expect(
+            screen.getByText(/Missing required certifications: First Aid/),
+        ).toBeTruthy()
+        expect(
+            screen.getByRole('button', { name: 'Confirm Checkout' }),
+        ).toHaveProperty('disabled', true)
+    })
+
+    it('allows checkout when all multiple required certifications are assigned', async () => {
+        server.use(
+            http.get(`${apiBaseUrl}/assets/`, () =>
+                HttpResponse.json({
+                    count: 1,
+                    next: null,
+                    previous: null,
+                    results: [{
+                        ...availableAsset,
+                        equipment_type: {
+                            ...availableAsset.equipment_type,
+                            required_certifications: [
+                                { certification_id: 1, name: 'WHMIS' },
+                                { certification_id: 2, name: 'First Aid' },
+                            ],
+                        },
+                    }],
+                }),
+            ),
+            http.get(`${apiBaseUrl}/borrowers/5/`, () =>
+                HttpResponse.json({
+                    ...borrowerDetails,
+                    certifications: [
+                        { certification_id: 1, name: 'WHMIS' },
+                        { certification_id: 2, name: 'First Aid' },
+                    ],
+                }),
+            ),
+        )
+
+        render(
+            <CheckoutModal
+                onClose={vi.fn()}
+                onSuccess={vi.fn()}
+            />,
+        )
+
+        await fillCheckoutForm()
+
+        expect(
+            screen.getByText('This borrower has all required certifications assigned.'),
+        ).toBeTruthy()
+        expect(
+            screen.getByRole('button', { name: 'Confirm Checkout' }),
+        ).toHaveProperty('disabled', false)
     })
 
     it('shows backend validation errors without reporting success', async () => {

@@ -287,7 +287,9 @@ export default function BorrowersPage() {
             </button>
           </div>
           <p className="mt-2 mb-0 text-[11px] text-muted">
-            Eligibility is provisional. Certifications are not yet verified.
+            Borrower eligibility covers annual authorization, overdue loans, and
+            reviewed damage. Required certifications are checked for each
+            equipment type at checkout.
           </p>
         </div>
 

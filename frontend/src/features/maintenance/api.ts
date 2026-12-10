@@ -49,6 +49,7 @@ export interface MaintenanceRecord {
 
 export interface MaintenanceFilters {
   asset_identifier: string
+  asset_id?: string
   status: MaintenanceStatusFilter
   maintenance_type: MaintenanceType | ''
   priority: MaintenancePriority | ''
@@ -120,6 +121,8 @@ function buildMaintenanceQuery(
   const params = new URLSearchParams({ page: page.toString() })
   const search = filters.asset_identifier?.trim()
   if (search) params.set('asset_identifier', search)
+  const exactAssetId = filters.asset_id?.trim()
+  if (exactAssetId) params.set('asset_id', exactAssetId)
   if (filters.status && filters.status !== 'all') {
     params.set('status', filters.status)
   }
@@ -127,7 +130,9 @@ function buildMaintenanceQuery(
     params.set('maintenance_type', filters.maintenance_type)
   }
   if (filters.priority) params.set('priority', filters.priority)
-  if (assetId !== undefined) params.set('asset_id', assetId.toString())
+  if (assetId !== undefined && !exactAssetId) {
+    params.set('asset_id', assetId.toString())
+  }
   return params
 }
 

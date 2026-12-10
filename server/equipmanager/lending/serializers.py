@@ -330,6 +330,7 @@ class LoanReturnSerializer(serializers.Serializer):
 
 
 class LoanQuerySerializer(serializers.Serializer):
+    asset_id = serializers.IntegerField(required=False, min_value=1)
     borrower_unb_id = serializers.CharField(
         required=False,
         allow_blank=False,

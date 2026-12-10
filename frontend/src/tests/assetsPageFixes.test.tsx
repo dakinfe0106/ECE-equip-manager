@@ -25,6 +25,7 @@ const makeAsset = (id: number): AssetRecord => ({
   serial_number: '',
   acquisition_date: null,
   status: 'Available',
+  is_deleted: false,
   equipment_type: drills,
 })
 
@@ -40,6 +41,7 @@ const server = setupServer(
       .filter((asset) =>
         `${asset.asset_identifier} ${asset.name}`.toLowerCase().includes(search),
       )
+      .filter((asset) => params.get('deleted') === 'all' || !asset.is_deleted)
       .filter((asset) => !categoryId || String(asset.equipment_type.category.category_id) === categoryId)
       .sort((a, b) => a.asset_id - b.asset_id)
     return HttpResponse.json({

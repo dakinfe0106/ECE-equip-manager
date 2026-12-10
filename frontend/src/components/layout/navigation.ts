@@ -12,17 +12,16 @@ interface NavigationItem {
   inProgress?: boolean
 }
 
-const allRoles: readonly UserRole[] = ['ADMINISTRATOR', 'TECHNICIAN', 'FACULTY']
-const staffRoles: readonly UserRole[] = ['ADMINISTRATOR', 'TECHNICIAN']
+const technicianRoles: readonly UserRole[] = ['TECHNICIAN']
 
 export const navigationItems: readonly NavigationItem[] = [
-  { label: 'Dashboard', path: '/', icon: 'dashboard', roles: allRoles, group: 'workspace' },
-  { label: 'Assets', path: '/assets', icon: 'assets', roles: allRoles, group: 'workspace' },
-  { label: 'Lending', path: '/loans', icon: 'lending', roles: staffRoles, group: 'workspace' },
-  { label: 'Borrowers', path: '/borrowers', icon: 'borrowers', roles: staffRoles, group: 'workspace' },
-  { label: 'Maintenance', path: '/maintenance', icon: 'maintenance', roles: staffRoles, group: 'workspace', inProgress: true },
-  { label: 'Analytics', path: '/analytics', icon: 'analytics', roles: allRoles, group: 'workspace' },
-  { label: 'Import & Export', path: '/import-export', icon: 'import', roles: staffRoles, group: 'workspace' },
-  { label: 'Settings', path: '/settings', icon: 'settings', roles: ['TECHNICIAN'], group: 'workspace' },
-  { label: 'Technician Accounts', path: '/users', icon: 'users', roles: ['TECHNICIAN'], group: 'technician' },
+  { label: 'Dashboard', path: '/', icon: 'dashboard', roles: technicianRoles, group: 'workspace' },
+  { label: 'Assets', path: '/assets', icon: 'assets', roles: technicianRoles, group: 'workspace' },
+  { label: 'Lending', path: '/loans', icon: 'lending', roles: technicianRoles, group: 'workspace' },
+  { label: 'Borrowers', path: '/borrowers', icon: 'borrowers', roles: technicianRoles, group: 'workspace' },
+  { label: 'Maintenance', path: '/maintenance', icon: 'maintenance', roles: technicianRoles, group: 'workspace', inProgress: true },
+  { label: 'Analytics', path: '/analytics', icon: 'analytics', roles: technicianRoles, group: 'workspace' },
+  { label: 'Import & Export', path: '/import-export', icon: 'import', roles: technicianRoles, group: 'workspace' },
+  { label: 'Settings', path: '/settings', icon: 'settings', roles: technicianRoles, group: 'workspace' },
+  { label: 'Technician Accounts', path: '/users', icon: 'users', roles: technicianRoles, group: 'technician' },
 ]

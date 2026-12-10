@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -67,9 +68,13 @@ afterEach(() => {
 
 afterAll(() => server.close())
 
-function renderMaintenancePage() {
+function renderMaintenancePage(
+  initialEntries: ComponentProps<typeof MemoryRouter>['initialEntries'] = [
+    '/maintenance',
+  ],
+) {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       {withAuth(<MaintenancePage />)}
     </MemoryRouter>,
   )
@@ -82,12 +87,46 @@ describe('Maintenance permissions', () => {
     const faculty = { ...technician!, role: 'FACULTY' as const }
 
     expect(hasPermission(technician, 'maintenance.view_maintenancerecord')).toBe(true)
-    expect(hasPermission(administrator, 'maintenance.add_maintenancerecord')).toBe(true)
+    expect(hasPermission(administrator, 'maintenance.add_maintenancerecord')).toBe(false)
     expect(hasPermission(faculty, 'maintenance.view_maintenancerecord')).toBe(false)
   })
 })
 
 describe('Maintenance page', () => {
+  it('uses the exact asset filter and opens maintenance with the selected asset', async () => {
+    let requestedAssetId = ''
+    server.use(http.get(`${apiBaseUrl}/maintenance-records/`, ({ request }) => {
+      requestedAssetId = new URL(request.url).searchParams.get('asset_id') ?? ''
+      return HttpResponse.json({
+        count: 1,
+        next: null,
+        previous: null,
+        results: [maintenanceRecord],
+      })
+    }))
+
+    renderMaintenancePage([{
+      pathname: '/maintenance',
+      search: '?asset_id=31&create=1',
+      state: {
+        preselectedAsset: {
+          asset_id: 31,
+          asset_identifier: 'MAINT-031',
+          name: 'Digital multimeter',
+        },
+      },
+    }])
+
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.getByText('MAINT-031 · Digital multimeter')).toBeTruthy()
+    expect(screen.getByText(/current status and maintenance restrictions/)).toBeTruthy()
+    expect(screen.getByText(/Showing maintenance history for asset ID/).textContent)
+      .toContain('31')
+    await waitFor(() => {
+      expect(requestedAssetId).toBe('31')
+    })
+  })
+
   it('renders the maintenance list controls and loading state', () => {
     const html = renderToString(
       <MemoryRouter>

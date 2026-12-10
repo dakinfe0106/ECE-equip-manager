@@ -10,6 +10,7 @@ const asset = {
     name: 'Cordless drill',
     acquisition_date: '2024-03-15',
     status: 'Available' as const,
+    is_deleted: false,
     equipment_type: {
         type_id: 1,
         name: 'Power tools',
@@ -65,6 +66,18 @@ describe('Assets API client with mocked HTTP', () => {
         expect(params.get('search')).toBe('drill');
         expect(params.get('category_id')).toBe('4');
         expect(params.get('equipment_type_id')).toBe('9');
+    });
+
+    it('requests archived assets when Include Archived is selected', async () => {
+        let requestedUrl = '';
+        server.use(http.get(`${apiBaseUrl}/assets/`, ({ request }) => {
+            requestedUrl = request.url;
+            return HttpResponse.json({ count: 1, next: null, previous: null, results: [asset] });
+        }));
+
+        await fetchAssets(1, '', { includeArchived: true });
+
+        expect(new URL(requestedUrl).searchParams.get('deleted')).toBe('all');
     });
 
     it('reports authorization failures from the backend', async () => {

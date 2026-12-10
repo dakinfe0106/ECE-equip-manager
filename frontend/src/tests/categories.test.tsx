@@ -8,23 +8,20 @@ import CategoryTypesDialog from '../features/categories/components/CategoryTypes
 import EquipmentTypeTable from '../features/categories/components/EquipmentTypeTable'
 import { withAuth } from './authTestUtils'
 
-// The demo no longer routes to this page; retain coverage for its reusable UI.
 describe('Categories page components', () => {
   const html = renderToString(
     <MemoryRouter>{withAuth(<CategoriesPage />)}</MemoryRouter>,
   )
 
-  it('shows the heading, record filter and search box', () => {
+  it('shows the archived filter and category search', () => {
     expect(html).toContain('>Categories</h1>')
-    expect(html).toContain('Show:')
-    expect(html).toContain('Active Records')
-    expect(html).toContain('Deleted Records')
-    expect(html).toContain('All Records')
+    expect(html).toContain('Include Archived')
     expect(html).toContain('placeholder="Search categories..."')
   })
 
-  it('keeps the unfinished Add Category action disabled', () => {
-    expect(html).toMatch(/<button[^>]*disabled[^>]*title="Coming soon"[^>]*>.*Add Category/s)
+  it('keeps the legacy page read-only', () => {
+    expect(html).not.toContain('>Archive</button>')
+    expect(html).not.toContain('>Restore</button>')
   })
 })
 
@@ -38,130 +35,163 @@ describe('CategoryTable', () => {
     renderToString(
       <CategoryTable
         categories={list}
-        canChange
-        canDelete
+        canManage
         emptyMessage="There are no categories yet."
         errorMessage={errorMessage}
         isLoading={false}
         onSelectCategory={() => {}}
+        onArchive={() => {}}
+        onRestore={() => {}}
       />,
     )
   const html = render(categories)
 
-  it('has the mockup columns', () => {
-    for (const heading of ['ID', 'Category Name', 'is_deleted', 'Actions']) {
+  it('shows lifecycle and dependency columns', () => {
+    for (const heading of ['ID', 'Category Name', 'Active Equipment Types', 'Status', 'Actions']) {
       expect(html).toContain(`>${heading}</th>`)
     }
   })
 
   it('shows one row per category with a two-digit ID', () => {
-    expect(html.match(/<tr/g)).toHaveLength(4) // header row + 3 categories
+    expect(html.match(/<tr/g)).toHaveLength(4)
     expect(html).toContain('>01</td>')
     expect(html).toContain('>12</td>')
   })
 
-  it('shows each category name as a button that opens its equipment types popup', () => {
+  it('opens the equipment type dialog from the category name', () => {
     const nameButtons = html.match(/<button[^>]*aria-haspopup="dialog"[^>]*>[^<]*<\/button>/g) ?? []
 
     expect(nameButtons).toHaveLength(3)
     expect(nameButtons.join('')).toContain('>Old Stock</button>')
-    expect(html).not.toContain('href="/categories/')
+    expect(html).toContain('Archive each active type before archiving this category.')
   })
 
-  it('shows how many equipment types each category has', () => {
-    expect(html).toContain('2 types')
-    expect(html).toContain('1 type<')
-    expect(html).toContain('No types')
+  it('disables category archive while active equipment types remain', () => {
+    expect(html).toMatch(/aria-label="Archive Tools"[^>]*disabled/)
+    expect(html).toContain('aria-label="Restore Old Stock"')
+    expect(html).toMatch(/aria-label="Archive Power"[^>]*>/)
   })
 
-  it('marks deleted categories differently from active ones', () => {
+  it('marks archived categories differently from active ones', () => {
     expect(html.match(/>Active<\/span>/g)).toHaveLength(2)
-    expect(html.match(/>Deleted<\/span>/g)).toHaveLength(1)
+    expect(html.match(/>Archived<\/span>/g)).toHaveLength(1)
   })
 
-  it('shows Edit and Delete for every row but keeps them switched off', () => {
-    expect(html.match(/aria-label="Edit [^"]* \(coming soon\)"/g)).toHaveLength(3)
-    expect(html.match(/aria-label="Delete [^"]* \(coming soon\)"/g)).toHaveLength(3)
-    const actionButtons = html.match(/<button[^>]*aria-label="(?:Edit|Delete) [^>]*>/g) ?? []
-    for (const button of actionButtons) {
-      expect(button).toContain('disabled')
-    }
-  })
-
-  it('does not show mutation actions to a view-only user', () => {
-    const html = renderToString(
+  it('hides lifecycle actions for a view-only user', () => {
+    const viewOnly = renderToString(
       <CategoryTable
         categories={categories}
-        canChange={false}
-        canDelete={false}
+        canManage={false}
         emptyMessage="There are no categories yet."
         errorMessage=""
         isLoading={false}
         onSelectCategory={() => {}}
+        onArchive={() => {}}
+        onRestore={() => {}}
       />,
     )
-    expect(html).not.toContain('aria-label="Edit Tools (coming soon)"')
-    expect(html).not.toContain('aria-label="Delete Tools (coming soon)"')
+    expect(viewOnly).not.toContain('aria-label="Archive Tools"')
+    expect(viewOnly).not.toContain('aria-label="Restore Old Stock"')
   })
 
-  it('shows the empty message when there are no categories', () => {
+  it('shows the empty message or load failure appropriately', () => {
     expect(render([])).toContain('There are no categories yet.')
-  })
-
-  it('shows a load-failure message instead of the empty message after an error', () => {
-    const failed = render([], 'x')
-
-    expect(failed).toContain('The category list could not be loaded.')
-    expect(failed).not.toContain('There are no categories yet.')
+    expect(render([], 'failed')).toContain('The category list could not be loaded.')
   })
 })
 
 describe('EquipmentTypeTable', () => {
   const category = { category_id: 2, name: 'Lab Gear' }
   const types: EquipmentType[] = [
-    { type_id: 3, name: 'Oscilloscope', description: 'Bench scope', category },
-    { type_id: 14, name: 'Multimeter', description: '', category },
+    {
+      type_id: 3,
+      name: 'Oscilloscope',
+      description: 'Bench scope',
+      is_deleted: false,
+      active_asset_count: 2,
+      category,
+    },
+    {
+      type_id: 14,
+      name: 'Multimeter',
+      description: '',
+      is_deleted: true,
+      active_asset_count: 0,
+      category,
+    },
   ]
+  const render = (equipmentTypes: EquipmentType[], categoryIsArchived = false) =>
+    renderToString(
+      <EquipmentTypeTable
+        equipmentTypes={equipmentTypes}
+        canManage
+        categoryIsArchived={categoryIsArchived}
+        onArchive={() => {}}
+        onRestore={() => {}}
+      />,
+    )
 
-  it('lists each type with a two-digit ID, its name and description', () => {
-    const html = renderToString(<EquipmentTypeTable equipmentTypes={types} />)
+  it('shows status and active asset counts with lifecycle actions', () => {
+    const html = render(types)
+    const text = html.replace(/<!--.*?-->/g, '')
 
-    for (const heading of ['ID', 'Name', 'Description']) {
+    for (const heading of ['ID', 'Name', 'Description', 'Active Assets', 'Status', 'Actions']) {
       expect(html).toContain(`>${heading}</th>`)
     }
-    expect(html.match(/<tr/g)).toHaveLength(3) // header row + 2 types
     expect(html).toContain('>03</td>')
     expect(html).toContain('>14</td>')
-    expect(html).toContain('Oscilloscope')
-    expect(html).toContain('Bench scope')
+    expect(text).toContain('2 active assets')
+    expect(html).toContain('Archive each active asset first. Retired assets are included.')
+    expect(html).toContain('aria-label="Restore Multimeter"')
   })
 
-  it('shows a dash when a type has no description', () => {
-    const html = renderToString(<EquipmentTypeTable equipmentTypes={[types[1]]} />)
+  it('disables restoring a type when its category is archived', () => {
+    const archivedType: EquipmentType = {
+      ...types[1],
+      is_deleted: true,
+      active_asset_count: 0,
+    }
+    const html = render([archivedType], true)
 
-    expect(html).toContain('>—</td>')
+    expect(html).toMatch(/aria-label="Restore Multimeter"[^>]*disabled/)
+    expect(html).toContain('Restore the parent category first.')
   })
 
-  it('says so when the category has no equipment types', () => {
-    const html = renderToString(<EquipmentTypeTable equipmentTypes={[]} />)
+  it('shows a dash for a type without a description', () => {
+    expect(render([types[1]])).toContain('>—</td>')
+  })
 
-    expect(html).toContain('This category has no equipment types yet.')
+  it('shows no-results copy when a category has no matching types', () => {
+    expect(render([])).toContain('No equipment types match this search.')
   })
 })
 
 describe('CategoryTypesDialog', () => {
-  const tools: Category = { category_id: 1, name: 'Tools', is_deleted: false, equipment_type_count: 2 }
-  const render = (category: Category) =>
-    renderToString(<CategoryTypesDialog category={category} onClose={() => {}} />)
+  const tools: Category = {
+    category_id: 1,
+    name: 'Tools',
+    is_deleted: false,
+    equipment_type_count: 2,
+  }
 
-  it('is a modal dialog named after the category', () => {
-    const html = render(tools)
+  it('is an accessible modal named after the category', () => {
+    const html = renderToString(
+      <CategoryTypesDialog
+        category={tools}
+        includeArchived
+        canManage={false}
+        refreshKey={0}
+        onClose={() => {}}
+        onArchive={() => {}}
+        onRestore={() => {}}
+      />,
+    )
 
     expect(html).toContain('role="dialog"')
     expect(html).toContain('aria-modal="true"')
     expect(html).toContain('aria-labelledby="category-types-title"')
     expect(html).toContain('id="category-types-title">Tools</h2>')
-    expect(html).toContain('Equipment types in this category')
+    expect(html).toContain('Equipment types and their active asset counts.')
   })
 
 })

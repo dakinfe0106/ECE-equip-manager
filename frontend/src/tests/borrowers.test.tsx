@@ -173,39 +173,26 @@ describe('Borrowers route', () => {
     expect(html).toContain('Eligibility Status')
     expect(html).toContain('Standing')
     expect(html).toContain('Active Loans')
-    expect(html).toContain('Eligibility is provisional. Certifications are not yet verified.')
+    expect(html).toContain('Borrower eligibility covers annual authorization')
     expect(html).toContain('href="/borrowers"')
     expect(html).toContain('Add Borrower')
     expect(html).not.toContain('Page not found')
   })
 
-  it('denies Faculty access and hides borrower navigation', () => {
-    const facultyAuth = {
+  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access and hides borrower navigation', (role) => {
+    const nonTechnicianAuth = {
       ...technicianAuth,
       user: {
         ...technicianAuth.user!,
-        role: 'FACULTY' as const,
-        role_label: 'Faculty',
+        role,
+        role_label: role === 'FACULTY' ? 'Faculty' : 'Administrator',
       },
     }
-    const html = renderAtBorrowers(facultyAuth)
+    const html = renderAtBorrowers(nonTechnicianAuth)
 
     expect(html).toContain('Access denied')
     expect(html).not.toContain('href="/borrowers"')
     expect(html).not.toContain('Loading borrower records')
-  })
-
-  it('allows Administrator access', () => {
-    const adminAuth = {
-      ...technicianAuth,
-      user: {
-        ...technicianAuth.user!,
-        role: 'ADMINISTRATOR' as const,
-        role_label: 'Administrator',
-      },
-    }
-
-    expect(renderAtBorrowers(adminAuth)).toContain('Loading borrower records')
   })
 })
 
@@ -503,11 +490,13 @@ describe('Borrower filters', () => {
     expect(resultsPanel.className).toContain('overflow-visible')
   })
 
-  it('explains that displayed eligibility is provisional and omits certification verification', async () => {
+  it('explains general eligibility separately from equipment-specific certification checks', async () => {
     const user = userEvent.setup()
     renderBorrowersPage()
 
-    expect(screen.getByText('Eligibility is provisional. Certifications are not yet verified.')).toBeTruthy()
+    expect(screen.getByText(
+      'Borrower eligibility covers annual authorization, overdue loans, and reviewed damage. Required certifications are checked for each equipment type at checkout.',
+    )).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Filters' }))
     expect(screen.getByRole('option', { name: 'Eligible' })).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close filters' }))

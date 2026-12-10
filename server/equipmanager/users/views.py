@@ -39,6 +39,7 @@ from .services import (
     login_failure_key,
     login_is_locked,
     record_login_failure,
+    restore_technician_account,
     send_technician_password_reset,
 )
 
@@ -49,6 +50,7 @@ User = get_user_model()
 @method_decorator(never_cache, name='dispatch')
 @method_decorator(ensure_csrf_cookie, name='dispatch')
 class CsrfToken(APIView):
+    # Anonymous clients need a token before submitting credentials.
     permission_classes = (AllowAny,)
 
     def get(self, request):
@@ -58,6 +60,7 @@ class CsrfToken(APIView):
 @method_decorator(never_cache, name='dispatch')
 @method_decorator(csrf_protect, name='dispatch')
 class Login(APIView):
+    # Signing in is public; dispatch explicitly protects anonymous POSTs too.
     permission_classes = (AllowAny,)
 
     def post(self, request):
@@ -65,9 +68,11 @@ class Login(APIView):
         serializer.is_valid(raise_exception=True)
         key = login_failure_key(request, serializer.validated_data['username'])
         user = None if login_is_locked(key) else authenticate(request=request, **serializer.validated_data)
-        if user is None:
+        if user is None or user.role != User.Role.TECHNICIAN:
             record_login_failure(key)
-            return Response({'non_field_errors': ['Incorrect username or password.']}, status=400)
+            return Response(
+                {'non_field_errors': ['Incorrect username or password.']}, status=400
+            )
         clear_login_failures(key)
         login(request, user)
         return Response(CurrentUserSerializer(user).data)
@@ -76,6 +81,7 @@ class Login(APIView):
 @method_decorator(never_cache, name='dispatch')
 @method_decorator(csrf_protect, name='dispatch')
 class Logout(APIView):
+    # Idempotent logout also lets an already expired session be cleared.
     permission_classes = (AllowAny,)
 
     def post(self, request):
@@ -128,6 +134,7 @@ class PasswordResetRequest(APIView):
         try:
             send_technician_password_reset(serializer.validated_data['email'])
         except Exception:
+            # Keep the response identical for known and unknown accounts; log no reset data.
             logger.exception('Could not send a technician password reset email.')
         return Response(
             {'detail': 'If an active technician account uses that email, a reset link has been sent.'},
@@ -152,7 +159,9 @@ class PasswordResetConfirm(APIView):
             return Response({'detail': 'This reset link is invalid or has expired.'}, status=400)
         if not default_token_generator.check_token(user, token):
             return Response({'detail': 'This reset link is invalid or has expired.'}, status=400)
-        serializer = PasswordResetConfirmSerializer(data=request.data, context={'user': user})
+        serializer = PasswordResetConfirmSerializer(
+            data=request.data, context={'user': user},
+        )
         serializer.is_valid(raise_exception=True)
         user.set_password(serializer.validated_data['new_password'])
         user.save(update_fields=('password',))
@@ -188,6 +197,12 @@ class UpdateTechnicianAccount(APIView):
     permission_classes = (IsAuthenticated, IsTechnician)
 
     def patch(self, request, user_id):
+        if request.user.pk == user_id:
+            return Response(
+                {'detail': 'Update your own profile in Account Settings.'},
+                status=403,
+            )
+
         try:
             account = User.objects.get(pk=user_id, role=User.Role.TECHNICIAN)
         except User.DoesNotExist:
@@ -209,6 +224,19 @@ class DeactivateTechnicianAccount(APIView):
     def post(self, request, user_id):
         try:
             account = deactivate_technician_account(user_id=user_id, actor_id=request.user.pk)
+        except TechnicianAccountRuleError as exc:
+            return Response(exc.errors, status=exc.status)
+        return Response(TechnicianAccountSerializer(account).data)
+
+
+@method_decorator(never_cache, name='dispatch')
+@method_decorator(csrf_protect, name='dispatch')
+class RestoreTechnicianAccount(APIView):
+    permission_classes = (IsAuthenticated, IsTechnician)
+
+    def post(self, request, user_id):
+        try:
+            account = restore_technician_account(user_id=user_id)
         except TechnicianAccountRuleError as exc:
             return Response(exc.errors, status=exc.status)
         return Response(TechnicianAccountSerializer(account).data)

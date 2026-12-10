@@ -3,6 +3,8 @@
 `PATCH /api/technicians/<user_id>/` updates an existing Technician account.
 The endpoint requires an authenticated active Technician session and retains
 Django session-authentication CSRF protection and `Cache-Control: no-store`.
+It only edits another Technician's account; use `/settings` to update your own
+profile.
 
 The request accepts only the permitted profile fields:
 - `first_name` (optional in a partial update; if supplied, must not be blank)

@@ -272,6 +272,8 @@ class LoanList(generics.ListCreateAPIView):
                 .values("username")[:1]
             )
         )
+        if "asset_id" in params:
+            loans = loans.filter(asset_id=params["asset_id"])
         if "borrower_unb_id" in params:
             loans = loans.filter(borrower__unb_id=params["borrower_unb_id"])
 

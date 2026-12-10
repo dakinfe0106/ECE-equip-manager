@@ -23,6 +23,7 @@ const assets: AssetRecord[] = Array.from({ length: 25 }, (_, index) => ({
   serial_number: '',
   acquisition_date: null,
   status: 'Available',
+  is_deleted: false,
   equipment_type: index < 15 ? drills : multimeters,
 }))
 

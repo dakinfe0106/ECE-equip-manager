@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -135,6 +136,49 @@ def test_deactivation_revokes_existing_session(account):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('role', [User.Role.FACULTY, User.Role.ADMINISTRATOR])
+def test_non_technicians_cannot_log_in_or_use_existing_sessions(role):
+    user = User.objects.create_user(
+        username=f'{role.lower()}-user',
+        password='Synthetic-Password-741!',
+        role=role,
+    )
+    existing_session = APIClient()
+    existing_session.force_login(user)
+    protected_paths = (
+        '/api/auth/me/',
+        '/api/assets/',
+        '/api/borrowers/',
+        '/api/loans/',
+        '/api/maintenance/',
+    )
+    for path in protected_paths:
+        assert existing_session.get(path).status_code == 403
+    assert existing_session.get('/api/health/').status_code == 200
+
+    login_response = APIClient().post(
+        '/api/auth/login/',
+        {'username': user.username, 'password': 'Synthetic-Password-741!'},
+        format='json',
+    )
+    assert login_response.status_code == 400
+    assert login_response.data == {'non_field_errors': ['Incorrect username or password.']}
+
+
+@pytest.mark.django_db
+def test_existing_session_loses_access_after_role_changes(account):
+    client = APIClient()
+    client.force_login(account)
+    assert client.get('/api/auth/me/').status_code == 200
+
+    account.role = User.Role.ADMINISTRATOR
+    account.save(update_fields=['role'])
+
+    assert client.get('/api/auth/me/').status_code == 403
+    assert client.get('/api/assets/').status_code == 403
+
+
+@pytest.mark.django_db
 def test_login_rejects_untrusted_origin(account):
     client = APIClient(enforce_csrf_checks=True)
     response = client.post(
@@ -156,15 +200,14 @@ def test_login_from_configured_frontend_origin(account, settings):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('role', User.Role.values)
-def test_auth_response_includes_assigned_role(account, role):
-    account.role = role
+def test_technician_auth_response_includes_assigned_role(account):
+    account.role = User.Role.TECHNICIAN
     account.save(update_fields=['role'])
     client = APIClient(enforce_csrf_checks=True)
     response = sign_in(client)
     assert response.status_code == 200
-    assert response.data['role'] == role
-    assert response.data['role_label'] == User.Role(role).label
+    assert response.data['role'] == User.Role.TECHNICIAN
+    assert response.data['role_label'] == User.Role(User.Role.TECHNICIAN).label
     assert client.get('/api/auth/me/').data == response.data
 
 
@@ -320,8 +363,6 @@ def test_password_change_validates_and_rotates_credentials_in_session(account):
 
 @pytest.mark.django_db
 def test_login_locks_after_five_failures_then_clears_after_success(account):
-    from .models import LoginFailureWindow
-
     client = APIClient()
     for _ in range(5):
         response = client.post('/api/auth/login/', {
@@ -337,8 +378,6 @@ def test_login_locks_after_five_failures_then_clears_after_success(account):
 
 @pytest.mark.django_db
 def test_successful_login_clears_failure_window(account):
-    from .models import LoginFailureWindow
-
     client = APIClient()
     client.post('/api/auth/login/', {'username': 'shoptech', 'password': 'wrong'}, format='json')
     assert LoginFailureWindow.objects.exists()
@@ -468,6 +507,31 @@ def test_password_reset_email_is_generic_and_link_is_one_time(account, settings,
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(('invalid_payload', 'expected_field'), [
+    ({'first_name': ''}, 'first_name'),
+    ({'first_name': '   '}, 'first_name'),
+    ({'email': 'not-an-email'}, 'email'),
+    ({'email': 'missing-domain@'}, 'email'),
+])
+def test_profile_rejects_blank_first_name_or_malformed_email_without_saving(
+    account, invalid_payload, expected_field,
+):
+    client = APIClient()
+    client.force_authenticate(account)
+
+    original_first_name = account.first_name
+    original_email = account.email
+
+    response = client.patch('/api/auth/profile/', invalid_payload, format='json')
+    assert response.status_code == 400
+    assert expected_field in response.data
+
+    account.refresh_from_db()
+    assert account.first_name == original_first_name
+    assert account.email == original_email
+
+
+@pytest.mark.django_db
 def test_technician_accounts_list_and_create_are_technician_only(account):
     client = APIClient()
     faculty = User.objects.create_user(username='faculty-user', role=User.Role.FACULTY)
@@ -552,6 +616,68 @@ def test_deactivating_technician_preserves_account_and_prevents_last_active_deac
 
 
 @pytest.mark.django_db
+def test_restoring_technician_reactivates_same_account_and_allows_sign_in(account):
+    target = User.objects.create_user(
+        username='inactive-tech',
+        password='synthetic-password',
+        first_name='Inactive',
+        last_name='Technician',
+        email='inactive@example.test',
+        role=User.Role.TECHNICIAN,
+        is_active=False,
+    )
+    client = APIClient()
+    client.force_authenticate(account)
+
+    response = client.post(f'/api/technicians/{target.pk}/restore/')
+
+    assert response.status_code == 200
+    assert response.data['id'] == target.pk
+    assert response.data['is_active'] is True
+    target.refresh_from_db()
+    assert target.is_active
+    assert target.username == 'inactive-tech'
+    assert target.first_name == 'Inactive'
+    assert target.last_name == 'Technician'
+    assert target.email == 'inactive@example.test'
+    assert target.check_password('synthetic-password')
+
+    login_client = APIClient()
+    login = login_client.post('/api/auth/login/', {
+        'username': 'inactive-tech',
+        'password': 'synthetic-password',
+    }, format='json')
+    assert login.status_code == 200
+    assert login_client.get('/api/auth/me/').status_code == 200
+    assert login_client.get('/api/technicians/').status_code == 200
+    assert client.post(f'/api/technicians/{target.pk}/restore/').data['is_active'] is True
+
+
+@pytest.mark.django_db
+def test_restoring_technician_is_restricted_and_rejects_non_technicians(account):
+    inactive = User.objects.create_user(
+        username='inactive-tech', role=User.Role.TECHNICIAN, is_active=False,
+    )
+    faculty = User.objects.create_user(username='faculty-user', role=User.Role.FACULTY)
+    administrator = User.objects.create_user(
+        username='administrator-user', role=User.Role.ADMINISTRATOR,
+    )
+    client = APIClient()
+
+    assert client.post(f'/api/technicians/{inactive.pk}/restore/').status_code == 403
+    for user in (faculty, administrator):
+        client.force_authenticate(user)
+        assert client.post(f'/api/technicians/{inactive.pk}/restore/').status_code == 403
+
+    client.force_authenticate(account)
+    response = client.post(f'/api/technicians/{faculty.pk}/restore/')
+    assert response.status_code == 404
+    assert client.post('/api/technicians/999999/restore/').status_code == 404
+    inactive.refresh_from_db()
+    assert not inactive.is_active
+
+
+@pytest.mark.django_db
 def test_technician_deactivation_rejects_non_technician_target(account):
     faculty = User.objects.create_user(username='faculty-target', role=User.Role.FACULTY)
     client = APIClient()
@@ -564,8 +690,6 @@ def test_technician_deactivation_rejects_non_technician_target(account):
 
 @pytest.mark.django_db
 def test_initial_technician_command_creates_one_time_account(monkeypatch):
-    from django.core.management import call_command
-
     answers = iter(['initial-tech', 'Initial', 'Technician', 'initial@example.test'])
     monkeypatch.setattr('builtins.input', lambda _prompt='': next(answers))
     passwords = iter(['A-strong-test-password-726!', 'A-strong-test-password-726!'])
@@ -575,32 +699,171 @@ def test_initial_technician_command_creates_one_time_account(monkeypatch):
     initial = User.objects.get(username='initial-tech')
     assert initial.role == User.Role.TECHNICIAN
     assert initial.is_active
+    assert not initial.is_staff
+    assert not initial.is_superuser
     assert initial.check_password('A-strong-test-password-726!')
 
-    with pytest.raises(Exception, match='one-time only'):
+    with pytest.raises(CommandError, match='one-time only'):
         call_command('create_initial_technician')
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(('invalid_payload', 'expected_field'), [
-    ({'first_name': ''}, 'first_name'),
-    ({'first_name': '   '}, 'first_name'),
-    ({'email': 'not-an-email'}, 'email'),
-    ({'email': 'missing-domain@'}, 'email'),
-])
-def test_profile_rejects_blank_first_name_or_malformed_email_without_saving(
-    account, invalid_payload, expected_field,
-):
-    client = APIClient()
-    client.force_authenticate(account)
+def test_initial_technician_command_refuses_when_only_inactive_technicians_exist(monkeypatch):
+    User.objects.create_user(
+        username='inactive-tech',
+        role=User.Role.TECHNICIAN,
+        is_active=False,
+    )
+    monkeypatch.setattr(
+        'builtins.input',
+        lambda *_args, **_kwargs: pytest.fail('must refuse before prompting'),
+    )
 
-    original_first_name = account.first_name
-    original_email = account.email
+    with pytest.raises(CommandError, match='one-time only'):
+        call_command('create_initial_technician')
 
-    response = client.patch('/api/auth/profile/', invalid_payload, format='json')
-    assert response.status_code == 400
-    assert expected_field in response.data
 
-    account.refresh_from_db()
-    assert account.first_name == original_first_name
-    assert account.email == original_email
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ('passwords', 'error'),
+    [
+        (['Valid-Pass-726!', 'Different-Pass-726!'], 'Passwords do not match.'),
+        (['password', 'password'], 'This password'),
+    ],
+)
+def test_initial_technician_command_rejects_invalid_password(monkeypatch, passwords, error):
+    answers = iter(['initial-tech', 'Initial', 'Technician', 'initial@example.test'])
+    password_entries = iter(passwords)
+    monkeypatch.setattr('builtins.input', lambda _prompt='': next(answers))
+    monkeypatch.setattr(
+        'users.management.commands.create_initial_technician.getpass',
+        lambda _prompt='': next(password_entries),
+    )
+
+    with pytest.raises(CommandError, match=error):
+        call_command('create_initial_technician')
+    assert not User.objects.filter(username='initial-tech').exists()
+
+
+
+@pytest.mark.django_db
+def test_initial_setup_cannot_be_reused_after_deletion(monkeypatch):
+    from users.models import TechnicianSetupState
+
+    answers = iter([
+        'initial-tech',
+        'Initial',
+        'Technician',
+        'initial@example.test',
+    ])
+    monkeypatch.setattr(
+        'builtins.input', lambda _prompt='': next(answers)
+    )
+    monkeypatch.setattr(
+        'users.management.commands.create_initial_technician.getpass',
+        lambda _prompt='': 'A-strong-test-password-726!',
+    )
+
+    call_command('create_initial_technician')
+    assert TechnicianSetupState.objects.get(pk=1).initialized
+
+    User.objects.filter(username='initial-tech').delete()
+
+    monkeypatch.setattr(
+        'builtins.input',
+        lambda *_args: pytest.fail('Must refuse before prompting'),
+    )
+
+    with pytest.raises(CommandError, match='one-time only'):
+        call_command('create_initial_technician')
+
+
+@pytest.mark.django_db
+def test_initial_setup_rejects_invalid_email(monkeypatch):
+    from users.models import TechnicianSetupState
+
+    answers = iter(['initial-tech', 'Initial', '', 'invalid-email'])
+    monkeypatch.setattr(
+        'builtins.input', lambda _prompt='': next(answers)
+    )
+
+    with pytest.raises(CommandError):
+        call_command('create_initial_technician')
+
+    assert not User.objects.filter(username='initial-tech').exists()
+    assert not TechnicianSetupState.objects.get(pk=1).initialized
+
+
+@pytest.mark.django_db
+def test_initial_setup_fails_closed_when_state_is_missing(monkeypatch):
+    from users.models import TechnicianSetupState
+
+    TechnicianSetupState.objects.all().delete()
+
+    monkeypatch.setattr(
+        'builtins.input',
+        lambda *_args: pytest.fail('Must refuse before prompting'),
+    )
+
+    with pytest.raises(CommandError, match='Setup state is missing'):
+        call_command('create_initial_technician')
+
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_initial_technician_setup(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, local
+
+    from django.db import close_old_connections, connection
+
+    from users.models import TechnicianSetupState
+
+    if not connection.features.has_select_for_update:
+        pytest.skip('Database row locking is required.')
+
+    TechnicianSetupState.objects.update_or_create(
+        pk=1, defaults={'initialized': False}
+    )
+
+    barrier = Barrier(2)
+    thread_data = local()
+
+    def read_input(_prompt=''):
+        return next(thread_data.answers)
+
+    def read_password(prompt=''):
+        if prompt == 'Confirm password: ':
+            barrier.wait(timeout=10)
+        return 'A-strong-test-password-726!'
+
+    monkeypatch.setattr('builtins.input', read_input)
+    monkeypatch.setattr(
+        'users.management.commands.create_initial_technician.getpass',
+        read_password,
+    )
+
+    def initialize(number):
+        close_old_connections()
+        thread_data.answers = iter([
+            f'initial-tech-{number}',
+            'Initial',
+            'Technician',
+            f'initial-{number}@example.test',
+        ])
+
+        try:
+            call_command('create_initial_technician')
+            return 'created'
+        except CommandError as exc:
+            assert 'one-time only' in str(exc)
+            return 'rejected'
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(initialize, [1, 2]))
+
+    assert sorted(results) == ['created', 'rejected']
+    assert User.objects.filter(role=User.Role.TECHNICIAN).count() == 1
+    assert TechnicianSetupState.objects.get(pk=1).initialized

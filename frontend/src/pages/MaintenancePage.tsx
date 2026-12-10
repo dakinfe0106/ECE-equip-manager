@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import PageIntro from '../components/ui/PageIntro'
 import Panel from '../components/ui/Panel'
 import { hasPermission } from '../features/auth/api'
@@ -18,9 +18,20 @@ import useMaintenanceRecords from '../features/maintenance/hooks/useMaintenanceR
 
 const initialFilters: MaintenanceFilters = {
   asset_identifier: '',
+  asset_id: '',
   status: 'all',
   maintenance_type: '',
   priority: '',
+}
+
+interface PreselectedMaintenanceAsset {
+  asset_id: number
+  asset_identifier: string
+  name: string
+}
+
+interface MaintenanceLocationState {
+  preselectedAsset?: PreselectedMaintenanceAsset
 }
 
 const priorities: MaintenancePriority[] = ['Low', 'Medium', 'High', 'Urgent']
@@ -46,9 +57,22 @@ function technicianName(record: MaintenanceRecord): string {
 export default function MaintenancePage() {
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const assetIdFilter = searchParams.get('asset_id') ?? ''
+  const locationState = location.state as MaintenanceLocationState | null
+  const routePreselectedAsset =
+    searchParams.get('create') === '1'
+    && locationState?.preselectedAsset
+    && String(locationState.preselectedAsset.asset_id) === assetIdFilter
+      ? locationState.preselectedAsset
+      : undefined
   const status = statusFilters.find((value) => value === searchParams.get('status')) ?? 'all'
   const [otherFilters, setOtherFilters] = useState<Omit<MaintenanceFilters, 'status'>>(initialFilters)
-  const filters = { ...otherFilters, status }
+  const filters: MaintenanceFilters = {
+    ...otherFilters,
+    asset_id: assetIdFilter,
+    status,
+  }
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const [previousStatus, setPreviousStatus] = useState(status)
@@ -57,7 +81,10 @@ export default function MaintenancePage() {
     setPage(1)
   }
   const [refreshKey, setRefreshKey] = useState(0)
-  const [dialogMode, setDialogMode] = useState<'create' | 'details' | null>(null)
+  const [dialogMode, setDialogMode] = useState<'create' | 'details' | null>(
+    () => routePreselectedAsset ? 'create' : null,
+  )
+  const [preselectedAsset, setPreselectedAsset] = useState(routePreselectedAsset)
   const [selectedRecord, setSelectedRecord] = useState<MaintenanceRecord | undefined>()
   const [recordToComplete, setRecordToComplete] = useState<MaintenanceRecord | undefined>()
   const [statusMessage, setStatusMessage] = useState('')
@@ -68,7 +95,11 @@ export default function MaintenancePage() {
     errorMessage,
     pageCount,
     pageSize,
-  } = useMaintenanceRecords(filters, page, refreshKey)
+  } = useMaintenanceRecords(
+    { ...filters, asset_id: assetIdFilter },
+    page,
+    refreshKey,
+  )
   const canCreate = hasPermission(user, 'maintenance.add_maintenancerecord')
   const canEdit = hasPermission(user, 'maintenance.change_maintenancerecord')
   const canComplete = hasPermission(user, 'maintenance.change_maintenancerecord')
@@ -107,6 +138,14 @@ export default function MaintenancePage() {
   const closeDialog = () => {
     setDialogMode(null)
     setSelectedRecord(undefined)
+    setPreselectedAsset(undefined)
+    if (searchParams.has('create')) {
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('create')
+        return next
+      }, { replace: true })
+    }
   }
 
   const refreshRecords = () => setRefreshKey((current) => current + 1)
@@ -115,7 +154,21 @@ export default function MaintenancePage() {
     setSearchInput('')
     setPage(1)
     setOtherFilters(initialFilters)
-    updateStatus('all')
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('asset_id')
+      next.delete('status')
+      return next.toString() === current.toString() ? current : next
+    })
+  }
+
+  const clearAssetFilter = () => {
+    setPage(1)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('asset_id')
+      return next
+    }, { replace: true })
   }
 
   return (
@@ -131,6 +184,7 @@ export default function MaintenancePage() {
             className="min-h-10 rounded-lg bg-primary px-4 text-[12px] font-semibold text-white hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             type="button"
             onClick={() => {
+              setPreselectedAsset(undefined)
               setDialogMode('create')
               setStatusMessage('')
             }}
@@ -141,6 +195,24 @@ export default function MaintenancePage() {
       />
 
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden" label="Maintenance records">
+        {assetIdFilter && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-divider bg-primary-soft px-[17px] py-2 text-[11px] text-primary"
+          >
+            <span>
+              Showing maintenance history for asset ID{' '}
+              <strong>{assetIdFilter}</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={clearAssetFilter}
+              className="rounded px-2 py-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            >
+              Clear asset filter
+            </button>
+          </div>
+        )}
         <form
           className="grid grid-cols-[minmax(190px,1.3fr)_repeat(3,minmax(130px,1fr))_auto] items-end gap-3 border-b border-divider p-[17px] max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
           onSubmit={applySearch}
@@ -343,6 +415,7 @@ export default function MaintenancePage() {
         <MaintenanceRecordDialog
           mode={dialogMode}
           record={selectedRecord}
+          preselectedAsset={preselectedAsset}
           canEdit={canEdit}
           onClose={closeDialog}
           onCreated={() => {

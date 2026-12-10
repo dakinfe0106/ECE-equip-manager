@@ -15,6 +15,7 @@ const asset = {
   name: 'Cordless drill',
   acquisition_date: '2024-03-15',
   status: 'Available' as const,
+  is_deleted: false,
   equipment_type: {
     type_id: 1,
     name: 'Power tools',

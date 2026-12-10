@@ -6,31 +6,32 @@ import {
   describeCategoryError,
   fetchCategories,
   type Category,
-  type DeletedFilter,
 } from '../features/categories/api'
 import { useApiData } from '../features/categories/hooks/useApiData'
 import { hasPermission } from '../features/auth/api'
 import { useAuth } from '../features/auth/useAuth'
 
-function emptyMessage(search: string, show: DeletedFilter): string {
+function emptyMessage(search: string, includeArchived: boolean): string {
   if (search) return `No categories match "${search}".`
-  if (show === 'true') return 'There are no deleted categories.'
+  if (includeArchived) return 'There are no categories to show.'
   return 'There are no categories yet.'
 }
 
 export default function CategoriesPage() {
   const { user } = useAuth()
   const canAdd = hasPermission(user, 'inventory.add_category')
-  const canChange = hasPermission(user, 'inventory.change_category')
-  const canDelete = hasPermission(user, 'inventory.delete_category')
-  const [show, setShow] = useState<DeletedFilter>('false')
+  const [includeArchived, setIncludeArchived] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null)
 
   const load = useCallback(
-    (signal: AbortSignal) => fetchCategories({ deleted: show, search: appliedSearch }, signal),
-    [show, appliedSearch],
+    (signal: AbortSignal) =>
+      fetchCategories(
+        { deleted: includeArchived ? 'all' : 'false', search: appliedSearch },
+        signal,
+      ),
+    [includeArchived, appliedSearch],
   )
   const { loading, data: categories, error } = useApiData(load)
   const errorMessage = error === undefined ? '' : describeCategoryError(error, 'categories')
@@ -77,10 +78,10 @@ export default function CategoriesPage() {
         aria-label="Category list"
       >
         <CategoryToolbar
-          show={show}
+          includeArchived={includeArchived}
           searchText={searchText}
           isLoading={loading}
-          onShowChange={setShow}
+          onIncludeArchivedChange={setIncludeArchived}
           onSearchTextChange={setSearchText}
           onSearch={searchCategories}
           onClear={clearSearch}
@@ -105,19 +106,25 @@ export default function CategoriesPage() {
 
         <CategoryTable
           categories={categories ?? []}
-          canChange={canChange}
-          canDelete={canDelete}
-          emptyMessage={emptyMessage(appliedSearch, show)}
+          canManage={false}
+          emptyMessage={emptyMessage(appliedSearch, includeArchived)}
           errorMessage={errorMessage}
           isLoading={loading}
           onSelectCategory={setSelectedCategory}
+          onArchive={() => {}}
+          onRestore={() => {}}
         />
       </section>
 
       {selectedCategory && (
         <CategoryTypesDialog
           category={selectedCategory}
+          includeArchived={includeArchived}
+          canManage={false}
+          refreshKey={0}
           onClose={() => setSelectedCategory(null)}
+          onArchive={() => {}}
+          onRestore={() => {}}
         />
       )}
     </section>

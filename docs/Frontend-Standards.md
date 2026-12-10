@@ -100,7 +100,7 @@ Follow the pattern in `features/assets/api.ts`:
 
 These come from the Project Overview and [database.md](database.md#4-operating-rules). The backend enforces them; the UI must not contradict them.
 
-- **Permissions:** Technicians manage records; Faculty may only view inventory and analytics; Administrators also manage users ([database.md §5](database.md#5-permissions-scope)). Hide or disable controls a user cannot use, but never rely on that for security.
+- **Permissions:** Only active Technicians may access EMS pages and protected APIs; all Technicians have equal EMS access. Faculty and Administrator roles do not grant EMS access. Django deployment administration is separate and requires Django staff/superuser privileges ([database.md §5](database.md#5-permissions-scope)). Hide or disable controls a user cannot use, but never rely on that for security.
 - **Recoverable deletes:** every delete can be undone. The UI calls this **Archive** and **Restore** ([UI-Design.md §6](UI-Design.md#6-labels-and-badges)). Where a resource supports archiving, also provide a way to view archived records and restore them.
 - **Consistent naming:** names are trimmed and unique ignoring case. Trim input before sending, show the backend's duplicate error, and optionally warn early (see `findDuplicateCategory`).
 - **Asset status:** values are exactly `Available`, `On_Loan`, `Under_Maintenance`, `Retired`; show them with the labels in [UI-Design.md §6](UI-Design.md#6-labels-and-badges). Status changes only through workflows (checkout, return, maintenance, retirement). Never offer a status field on an edit form.

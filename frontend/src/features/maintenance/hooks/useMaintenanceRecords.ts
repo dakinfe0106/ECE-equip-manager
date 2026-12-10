@@ -21,6 +21,7 @@ export default function useMaintenanceRecords(
   }>({ key: '', records: [], totalCount: 0, errorMessage: '' })
   const requestKey = JSON.stringify([
     filters.asset_identifier,
+    filters.asset_id,
     filters.maintenance_type,
     filters.priority,
     filters.status,
@@ -29,6 +30,7 @@ export default function useMaintenanceRecords(
   ])
   const {
     asset_identifier: assetIdentifier,
+    asset_id: assetId,
     maintenance_type: maintenanceType,
     priority,
     status,
@@ -39,6 +41,7 @@ export default function useMaintenanceRecords(
 
     fetchMaintenanceRecords({
       asset_identifier: assetIdentifier,
+      asset_id: assetId,
       maintenance_type: maintenanceType,
       priority,
       status,
@@ -72,6 +75,7 @@ export default function useMaintenanceRecords(
     }
   }, [
     assetIdentifier,
+    assetId,
     maintenanceType,
     priority,
     status,

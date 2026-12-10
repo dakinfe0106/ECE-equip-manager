@@ -6,10 +6,13 @@ import {
   type FormEvent,
   type MouseEvent,
 } from 'react'
+import { useNavigate } from 'react-router'
 
 import {
   AssetLookupError,
+  archiveAsset,
   reactivateAsset,
+  restoreAsset,
   retireAsset,
   updateAsset,
   type AssetRecord,
@@ -18,6 +21,7 @@ import {
 
 import { hasPermission } from '../../auth/api'
 import { useAuth } from '../../auth/useAuth'
+import Badge from '../../../components/ui/Badge'
 import MaintenanceHistory from '../../maintenance/components/MaintenanceHistory'
 
 interface AssetDetailsProps {
@@ -33,29 +37,66 @@ const statusClassNames: Record<AssetRecord['status'], string> = {
   Retired: 'bg-[#e8ebf0] text-[#5b6574]',
 }
 
-type LifecycleAction = 'retire' | 'reactivate'
+type LifecycleAction = 'retire' | 'reactivate' | 'archive' | 'restore'
+
+interface PreselectedMaintenanceAsset {
+  asset_id: number
+  asset_identifier: string
+  name: string
+}
+
+interface PendingAssetNavigation {
+  path: string
+  state?: { preselectedAsset: PreselectedMaintenanceAsset }
+}
 
 const lifecycleCopy: Record<
   LifecycleAction,
-  { title: string; body: string; confirm: string; fallbackError: string }
+  {
+    title: string
+    body: string
+    confirm: string
+    success: (asset: AssetRecord) => string
+    fallbackError: string
+  }
 > = {
   retire: {
     title: 'Retire this asset?',
     body: "It won't be available for checkout. Its lending and maintenance history is kept.",
     confirm: 'Confirm retire',
+    success: (asset) => `${asset.asset_identifier} was retired.`,
     fallbackError: 'Could not retire this asset.',
   },
   reactivate: {
     title: 'Reactivate this asset?',
     body: 'It will become Available for checkout.',
     confirm: 'Confirm reactivate',
+    success: (asset) =>
+      `${asset.asset_identifier} was reactivated and is now Available.`,
     fallbackError: 'Could not reactivate this asset.',
+  },
+  archive: {
+    title: 'Archive this asset?',
+    body: 'It will be removed from active inventory. Its status and history will be preserved.',
+    confirm: 'Confirm archive',
+    success: (asset) => `${asset.asset_identifier} was archived.`,
+    fallbackError: 'Could not archive this asset.',
+  },
+  restore: {
+    title: 'Restore this asset?',
+    body: 'It will return to inventory with its previous status and history.',
+    confirm: 'Confirm restore',
+    success: (asset) => `${asset.asset_identifier} was restored.`,
+    fallbackError: 'Could not restore this asset.',
   },
 }
 
-function getErrorMessage(error: unknown): string {
+function getErrorMessage(
+  error: unknown,
+  permissionMessage = 'Your account does not have permission to edit this asset.',
+): string {
   if (error instanceof AssetLookupError && error.status === 403) {
-    return 'Your account does not have permission to edit this asset.'
+    return permissionMessage
   }
 
   return error instanceof Error
@@ -69,10 +110,17 @@ export default function AssetDetails({
   onAssetUpdated,
 }: AssetDetailsProps) {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const canEdit = hasPermission(user, 'inventory.change_asset')
+  const canViewLending = hasPermission(user, 'lending.view_loan')
   const canViewMaintenance = hasPermission(
     user,
     'maintenance.view_maintenancerecord',
+  )
+  const canCheckout = hasPermission(user, 'lending.add_loan')
+  const canStartMaintenance = hasPermission(
+    user,
+    'maintenance.add_maintenancerecord',
   )
   const dialogRef = useRef<HTMLDialogElement>(null)
 
@@ -84,14 +132,14 @@ export default function AssetDetails({
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false)
   const [pendingLifecycle, setPendingLifecycle] =
     useState<LifecycleAction | null>(null)
+  const [pendingNavigation, setPendingNavigation] =
+    useState<PendingAssetNavigation | null>(null)
   const [isChangingStatus, setIsChangingStatus] = useState(false)
   const [lifecycleError, setLifecycleError] = useState('')
   const lifecycleTriggerRef = useRef<HTMLButtonElement>(null)
   const lifecycleCancelRef = useRef<HTMLButtonElement>(null)
   const restoreLifecycleFocus = useRef(false)
 
-  // Move focus into the confirmation when it opens, and back to the
-  // Retire/Reactivate button once it closes and that button is enabled again.
   useEffect(() => {
     if (pendingLifecycle) {
       lifecycleCancelRef.current?.focus()
@@ -154,6 +202,7 @@ export default function AssetDetails({
   }
 
   const handleDiscardChanges = () => {
+    const navigation = pendingNavigation
     setDraft({
       name: asset.name,
       serial_number: asset.serial_number,
@@ -163,11 +212,30 @@ export default function AssetDetails({
     setShowUnsavedWarning(false)
     setValidationError('')
     setErrorMessage('')
+    setPendingNavigation(null)
     onClose()
+    if (navigation) {
+      navigate(navigation.path, { state: navigation.state })
+    }
   }
 
   const handleKeepEditing = () => {
     setShowUnsavedWarning(false)
+    setPendingNavigation(null)
+  }
+
+  const requestNavigation = (
+    path: string,
+    state?: PendingAssetNavigation['state'],
+  ) => {
+    if (isEditing && isDirty) {
+      setPendingNavigation({ path, state })
+      setShowUnsavedWarning(true)
+      return
+    }
+
+    onClose()
+    navigate(path, { state })
   }
 
   const closeOnBackdropClick = (
@@ -238,14 +306,45 @@ export default function AssetDetails({
     }
   }
 
-  const lifecycleAction: LifecycleAction =
-    asset.status === 'Retired' ? 'reactivate' : 'retire'
   const canRetire = asset.status === 'Available'
+  const parentIsArchived =
+    Boolean(asset.equipment_type.is_deleted)
+    || Boolean(asset.equipment_type.category.is_deleted)
+  const workflowBlocker = asset.is_deleted
+    ? 'Archived assets cannot be checked out or placed into maintenance.'
+    : parentIsArchived
+      ? 'Restore the equipment type and category before using this asset.'
+      : asset.status === 'On_Loan'
+        ? 'Return this asset before starting maintenance; it cannot be checked out while on loan.'
+        : asset.status === 'Under_Maintenance'
+          ? 'This asset is already under maintenance.'
+          : asset.status === 'Retired'
+            ? 'Reactivate this asset before checkout or maintenance.'
+            : ''
+  const operationsBusy =
+    isSaving || isChangingStatus || pendingLifecycle !== null
+  const canArchive =
+    asset.status === 'Available' || asset.status === 'Retired'
+  const restoreBlocker = asset.equipment_type.category.is_deleted
+    ? 'Restore the category before restoring this asset.'
+    : asset.equipment_type.is_deleted
+      ? 'Restore the equipment type before restoring this asset.'
+      : ''
+  const lifecycleGuidance = asset.is_deleted
+    ? restoreBlocker ||
+      'This asset is archived and hidden from active inventory. Restoring it preserves its current operational status.'
+    : asset.status === 'On_Loan'
+      ? 'This asset has an open loan. Return it before archiving or retiring.'
+      : asset.status === 'Under_Maintenance'
+        ? 'This asset is under maintenance. Complete maintenance before archiving or retiring.'
+        : asset.status === 'Retired'
+          ? 'This asset is Retired and cannot be checked out. Reactivate it to make it Available, or archive it to remove it from active inventory.'
+          : 'This asset is Available. Retire it to keep it visible but unavailable for checkout, or archive it to hide it from active inventory.'
 
-  const requestLifecycleChange = () => {
+  const requestLifecycleChange = (action: LifecycleAction) => {
     setLifecycleError('')
     setStatusMessage('')
-    setPendingLifecycle(lifecycleAction)
+    setPendingLifecycle(action)
   }
 
   const cancelLifecycleChange = () => {
@@ -260,20 +359,22 @@ export default function AssetDetails({
     setLifecycleError('')
 
     try {
-      const updatedAsset =
-        action === 'retire'
-          ? await retireAsset(asset.asset_id)
-          : await reactivateAsset(asset.asset_id)
+      const actions: Record<LifecycleAction, () => Promise<AssetRecord>> = {
+        retire: () => retireAsset(asset.asset_id),
+        reactivate: () => reactivateAsset(asset.asset_id),
+        archive: () => archiveAsset(asset.asset_id),
+        restore: () => restoreAsset(asset.asset_id),
+      }
+      const updatedAsset = await actions[action]()
       onAssetUpdated(updatedAsset)
-      setStatusMessage(
-        action === 'retire'
-          ? `${updatedAsset.asset_identifier} was retired.`
-          : `${updatedAsset.asset_identifier} was reactivated and is now Available.`,
-      )
+      setStatusMessage(lifecycleCopy[action].success(updatedAsset))
     } catch (error) {
       setLifecycleError(
         error instanceof Error
-          ? getErrorMessage(error)
+          ? getErrorMessage(
+              error,
+              "Your account does not have permission to change this asset's lifecycle.",
+            )
           : lifecycleCopy[action].fallbackError,
       )
     } finally {
@@ -323,11 +424,14 @@ export default function AssetDetails({
           </h2>
 
           <div className="mt-2">
-            <span
-              className={`rounded-xl px-2 py-1 text-[9px] font-[650] ${statusClassNames[asset.status]}`}
-            >
-              {asset.status.replaceAll('_', ' ')}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {asset.is_deleted && <Badge tone="neutral">Archived</Badge>}
+              <span
+                className={`rounded-xl px-2 py-1 text-[9px] font-[650] ${statusClassNames[asset.status]}`}
+              >
+                {asset.status.replaceAll('_', ' ')}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -487,7 +591,7 @@ export default function AssetDetails({
             <button
               className="rounded-[5px] border border-[#dce3ed] bg-white px-[10px] py-[6px] text-[10px] text-[#59677a] disabled:cursor-wait disabled:opacity-70"
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || isChangingStatus}
               onClick={handleAttemptClose}
             >
               Cancel
@@ -643,18 +747,20 @@ export default function AssetDetails({
         </section>
       )}
 
-      {/* Lifecycle safeguards and future actions */}
-      <div className="mt-6 border-t border-[#e8edf3] pt-4">
+      <section className="mt-6 border-t border-[#e8edf3] pt-4">
+        <h3 className="mb-3 text-[12px] font-bold text-[#26344a]">
+          Asset Lifecycle
+        </h3>
         <div className="mb-4 rounded-[5px] border border-blue-100 bg-blue-50 p-4">
           <h4 className="mb-1 text-[11px] font-bold text-gray-800">
-            Lifecycle safeguards
+            Lifecycle Safeguards
           </h4>
           <p className="text-[10px] text-gray-600">
-            Retired assets stay in inventory and history but can't be checked out. Reactivating makes them Available.
+            {lifecycleGuidance}
           </p>
-          {canEdit && lifecycleAction === 'retire' && !canRetire && (
+          {asset.is_deleted && !restoreBlocker && (
             <p className="mt-1 text-[10px] text-gray-600">
-              Assets on loan or under maintenance can't be retired.
+              Restore requires the equipment type and category to be active.
             </p>
           )}
         </div>
@@ -710,74 +816,158 @@ export default function AssetDetails({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            disabled
-            title="Lending History feature coming in a future sprint."
-            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-[#f8f9fb] px-3 py-2 text-[11px] font-[650] text-[#8792a2] disabled:cursor-not-allowed"
-          >
-            View Lending History <span>›</span>
-          </button>
-
-          <button
-            type="button"
-            disabled
-            title="Maintenance History feature coming in a future sprint."
-            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-[#f8f9fb] px-3 py-2 text-[11px] font-[650] text-[#8792a2] disabled:cursor-not-allowed"
-          >
-            View Maintenance History <span>›</span>
-          </button>
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#e8edf3] pt-4">
-          <button
-            className="rounded-[5px] border border-red-200 bg-white px-4 py-2 text-[12px] font-semibold text-red-600 disabled:cursor-not-allowed"
-            type="button"
-            disabled
-            title="Archive feature coming in a future sprint."
-          >
-            Archive Asset
-          </button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {canEdit && (
+        {canEdit && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {asset.is_deleted ? (
               <button
-                className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-wait disabled:opacity-70"
                 type="button"
                 ref={lifecycleTriggerRef}
-                onClick={requestLifecycleChange}
+                onClick={() => requestLifecycleChange('restore')}
                 disabled={
                   isSaving ||
                   isChangingStatus ||
                   pendingLifecycle !== null ||
-                  (lifecycleAction === 'retire' && !canRetire)
+                  Boolean(restoreBlocker)
                 }
+                title={restoreBlocker || undefined}
               >
-                {lifecycleAction === 'retire' ? 'Retire Asset' : 'Reactivate Asset'}
+                Restore Asset
               </button>
+            ) : (
+              <>
+                {asset.status === 'Retired' ? (
+                  <button
+                    className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-wait disabled:opacity-70"
+                    type="button"
+                    ref={lifecycleTriggerRef}
+                    onClick={() => requestLifecycleChange('reactivate')}
+                    disabled={isSaving || isChangingStatus || pendingLifecycle !== null}
+                  >
+                    Reactivate Asset
+                  </button>
+                ) : (
+                  <button
+                    className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+                    type="button"
+                    ref={lifecycleTriggerRef}
+                    onClick={() => requestLifecycleChange('retire')}
+                    disabled={
+                      isSaving ||
+                      isChangingStatus ||
+                      pendingLifecycle !== null ||
+                      !canRetire
+                    }
+                  >
+                    Retire Asset
+                  </button>
+                )}
+                <button
+                  className="rounded-[5px] border border-red-200 bg-white px-4 py-2 text-[12px] font-semibold text-red-600 focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+                  type="button"
+                  onClick={() => requestLifecycleChange('archive')}
+                  disabled={
+                    isSaving ||
+                    isChangingStatus ||
+                    pendingLifecycle !== null ||
+                    !canArchive
+                  }
+                >
+                  Archive Asset
+                </button>
+              </>
             )}
+          </div>
+        )}
 
+        {!asset.is_deleted && !canRetire && (
+          <p className="-mt-2 mb-4 text-[10px] text-[#68768a]">
+            Return the asset or complete its maintenance before retiring or archiving it.
+          </p>
+        )}
+      </section>
+
+      <section className="mt-6 border-t border-[#e8edf3] pt-4">
+        <h3 className="mb-3 text-[12px] font-bold text-[#26344a]">
+          Asset Operations
+        </h3>
+        <div className="grid grid-cols-2 gap-3">
+          {canViewLending && (
             <button
-              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
-              disabled
-              title="Checkout feature coming in a future sprint."
+              onClick={() =>
+                requestNavigation(`/loans?asset_id=${asset.asset_id}`)
+              }
+              disabled={operationsBusy}
+              className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[11px] font-[650] text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              View Lending History <span>›</span>
+            </button>
+          )}
+
+          {canViewMaintenance && (
+            <button
+              type="button"
+              onClick={() =>
+                requestNavigation(`/maintenance?asset_id=${asset.asset_id}`)
+              }
+              disabled={operationsBusy}
+              className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[11px] font-[650] text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              View Maintenance History <span>›</span>
+            </button>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {canCheckout && (
+            <button
+              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              onClick={() => {
+                const params = new URLSearchParams({
+                  asset_id: String(asset.asset_id),
+                  checkout: '1',
+                })
+                requestNavigation(`/loans?${params}`)
+              }}
+              disabled={operationsBusy || Boolean(workflowBlocker)}
+              title={workflowBlocker || undefined}
             >
               Check Out Asset
             </button>
+          )}
 
+          {canStartMaintenance && (
             <button
-              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
-              disabled
-              title="Maintenance feature coming in a future sprint."
+              onClick={() => {
+                const params = new URLSearchParams({
+                  asset_id: String(asset.asset_id),
+                  create: '1',
+                })
+                requestNavigation(`/maintenance?${params}`, {
+                  preselectedAsset: {
+                    asset_id: asset.asset_id,
+                    asset_identifier: asset.asset_identifier,
+                    name: asset.name,
+                  },
+                })
+              }}
+              disabled={operationsBusy || Boolean(workflowBlocker)}
+              title={workflowBlocker || undefined}
             >
               Start Maintenance
             </button>
-          </div>
+          )}
         </div>
-      </div>
+        {(canCheckout || canStartMaintenance) && workflowBlocker && (
+          <p className="mt-3 text-[10px] text-[#68768a]">
+            {workflowBlocker}
+          </p>
+        )}
+      </section>
 
       {statusMessage && (
         <p className="mt-3 text-[10px] text-[#087443]" role="status">

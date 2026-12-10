@@ -26,6 +26,7 @@ import BorrowerDamageWarningBadge from '../../borrowers/components/BorrowerDamag
 interface CheckoutModalProps {
   onClose: () => void
   onSuccess: (loan: LoanRecord) => void
+  initialAssetId?: string
 }
 const fieldClassName =
   'mt-[6px] w-full rounded-lg border border-input bg-white px-[11px] py-[10px] text-[12px] text-body outline-none focus:border-primary focus:ring-2 focus:ring-primary/15'
@@ -39,6 +40,7 @@ function getLocalToday(): string {
 export default function CheckoutModal({
   onClose,
   onSuccess,
+  initialAssetId = '',
 }: CheckoutModalProps) {
   const dialogRef = useRef<HTMLElement | null>(null)
   const borrowerPickerRef = useRef<HTMLDivElement | null>(null)
@@ -104,6 +106,21 @@ export default function CheckoutModal({
     assets.find((asset) => asset.asset_id === Number(selectedAssetId)) ?? null
   const requiredCertifications =
     selectedAsset?.equipment_type.required_certifications
+  const assignedCertificationIds = new Set(
+    borrowerDetails?.certifications.map(
+      (certification) => certification.certification_id,
+    ) ?? [],
+  )
+  const missingRequiredCertifications =
+    requiredCertifications?.filter(
+      (certification) =>
+        !assignedCertificationIds.has(certification.certification_id),
+    ) ?? []
+  const certificationRequirementsSatisfied =
+    selectedAsset !== null &&
+    requiredCertifications !== undefined &&
+    (requiredCertifications.length === 0 ||
+      (borrowerDetails !== null && missingRequiredCertifications.length === 0))
   // Load real asset records from the API.
   useEffect(() => {
     let isCurrent = true
@@ -112,6 +129,20 @@ export default function CheckoutModal({
         if (!isCurrent) return
         setAssets(records)
         setAssetsError('')
+        if (initialAssetId) {
+          const preselected = records.find(
+            (asset) =>
+              String(asset.asset_id) === initialAssetId
+              && asset.status === 'Available',
+          )
+          if (preselected) {
+            setSelectedAssetId(String(preselected.asset_id))
+          } else {
+            setErrorMessage(
+              'The selected asset is no longer available for checkout.',
+            )
+          }
+        }
       })
       .catch(() => {
         if (!isCurrent) return
@@ -123,7 +154,7 @@ export default function CheckoutModal({
     return () => {
       isCurrent = false
     }
-  }, [])
+  }, [initialAssetId])
   // Search borrowers through the backend rather than filtering mock data.
   useEffect(() => {
     const controller = new AbortController()
@@ -251,6 +282,20 @@ export default function CheckoutModal({
       )
       return
     }
+    if (requiredCertifications === undefined) {
+      setErrorMessage(
+        'Could not verify this equipment type’s certification requirements.',
+      )
+      return
+    }
+    if (missingRequiredCertifications.length > 0) {
+      setErrorMessage(
+        `This borrower is missing required certifications: ${missingRequiredCertifications
+          .map((certification) => certification.name)
+          .join(', ')}.`,
+      )
+      return
+    }
     if (!expectedReturnDate) {
       setErrorMessage('Enter an expected return date.')
       return
@@ -290,6 +335,7 @@ export default function CheckoutModal({
     selectedAsset?.status === 'Available' &&
     Boolean(selectedBorrower) &&
     Boolean(borrowerDetails?.damage_eligible) &&
+    certificationRequirementsSatisfied &&
     !borrowerDetailsLoading &&
     !borrowerDetailsError &&
     !overdueLoading &&
@@ -630,15 +676,42 @@ export default function CheckoutModal({
                   ))}
                 </ul>
               )}
+              {requiredCertifications?.length ? (
+                selectedBorrower && borrowerDetails ? (
+                  missingRequiredCertifications.length > 0 ? (
+                    <p role="alert" className="mb-0 mt-2 text-[10px] text-danger">
+                      Missing required certifications:{' '}
+                      {missingRequiredCertifications
+                        .map((certification) => certification.name)
+                        .join(', ')}
+                    </p>
+                  ) : (
+                    <p className="mb-0 mt-2 text-[10px] text-success">
+                      This borrower has all required certifications assigned.
+                    </p>
+                  )
+                ) : (
+                  <p className="mb-0 mt-2 text-[10px] text-muted">
+                    Select a borrower to check their certification assignments.
+                  </p>
+                )
+              ) : null}
+              {requiredCertifications === undefined && (
+                <p role="alert" className="mb-0 mt-2 text-[10px] text-danger">
+                  Checkout is disabled until certification requirements are
+                  available.
+                </p>
+              )}
               <p className="mb-0 mt-2 text-[10px] text-muted">
-                Borrower certification records and server-side certification
-                verification are not available in the current checkout API.
+                Required certifications are checked against the borrower’s
+                assignments here and again by the server before checkout.
               </p>
             </div>
             <p className="mb-0 text-[10px] leading-relaxed text-muted">
               The server performs the final checkout validation, including asset
-              availability and borrower restrictions. Damage-based eligibility
-              shown here is not a substitute for that server check.
+              availability, borrower restrictions, and certifications required
+              by the selected equipment type. Displayed eligibility is not a
+              substitute for that server check.
             </p>
           </div>
           <footer className="flex shrink-0 items-center justify-end gap-[9px] border-t border-divider bg-page px-[22px] py-[15px]">

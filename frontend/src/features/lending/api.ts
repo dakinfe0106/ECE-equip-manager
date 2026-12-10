@@ -17,6 +17,7 @@ export async function fetchLoans(
   filters: LoanFilters,
   search = '',
   borrowerUnbId?: string,
+  assetId?: string,
 ): Promise<LoanRecord[]> {
   const params = new URLSearchParams()
 
@@ -43,6 +44,10 @@ export async function fetchLoans(
 
   if (borrowerUnbId?.trim()) {
     params.set('borrower_unb_id', borrowerUnbId.trim())
+  }
+
+  if (assetId?.trim()) {
+    params.set('asset_id', assetId.trim())
   }
 
   const query = params.toString()

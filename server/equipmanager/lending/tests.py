@@ -825,9 +825,8 @@ def test_borrower_detail_status_and_open_loan_count_match_borrower_list(
     assert list_rows["FILTER-GOOD"]["active_loans_count"] == 1
 
 
-@pytest.mark.parametrize("role", ["TECHNICIAN", "ADMINISTRATOR"])
-def test_loan_roles_allowed(db, role):
-    user = get_user_model().objects.create_user(username="loan-reader", role=role)
+def test_technician_can_read_loan_history(db):
+    user = get_user_model().objects.create_user(username="loan-reader", role="TECHNICIAN")
     client = APIClient()
     client.force_login(user)
     response = client.get("/api/loans/")
@@ -839,7 +838,14 @@ def test_loan_anonymous_denied():
     assert APIClient().get("/api/loans/").status_code == 403
 
 
-@pytest.mark.parametrize("role,active", [("FACULTY", True), ("UNKNOWN", True), ("TECHNICIAN", False)])
+@pytest.mark.parametrize(
+    "role,active",
+    [
+        ("FACULTY", True),
+        ("UNKNOWN", True),
+        ("TECHNICIAN", False),
+    ],
+)
 def test_loan_disallowed_users(db, role, active):
     client = APIClient()
     client.force_authenticate(user=SimpleNamespace(is_authenticated=True, is_active=active, role=role))
@@ -882,6 +888,26 @@ def test_loan_borrower_filter_returns_all_selected_borrower_history(
         "on_loan",
         "returned",
     }
+
+
+def test_loan_asset_filter_returns_exact_asset_history(borrower_client, loan_data):
+    selected_loan = loan_data.loans[3]
+    previous_loan = Loan.objects.create(
+        asset=selected_loan.asset,
+        borrower=loan_data.borrower,
+        checkout_date=loan_data.today - timedelta(days=20),
+        expected_return_date=loan_data.today - timedelta(days=18),
+        actual_return_date=loan_data.today - timedelta(days=18),
+        return_condition="Intact",
+    )
+
+    response = borrower_client.get(
+        "/api/loans/",
+        {"asset_id": selected_loan.asset_id},
+    )
+
+    assert response.status_code == 200
+    assert loan_ids(response) == [selected_loan.pk, previous_loan.pk]
 
 
 def test_loan_borrower_filter_does_not_match_partial_unb_id(
@@ -1017,6 +1043,8 @@ def test_loan_combined_and_individual_filters(borrower_client, loan_data, params
     ({"status": "active"}, "status"), ({"status": ""}, "status"),
     ({"asset_status": "overdue"}, "asset_status"),
     ({"asset_status": "unknown"}, "asset_status"),
+    ({"asset_id": "not-an-integer"}, "asset_id"),
+    ({"asset_id": "0"}, "asset_id"),
     ({"borrower_unb_id": ""}, "borrower_unb_id"),
     ({"expected_return_from": "not-a-date"}, "expected_return_from"),
     ({"expected_return_to": "2026-02-30"}, "expected_return_to"),
@@ -1035,6 +1063,12 @@ def test_loan_history_survives_soft_deletion(borrower_client, loan_data):
     Category.objects.all().update(is_deleted=True)
     response = borrower_client.get("/api/loans/", {"search": "ada"})
     assert loan_ids(response) == [loan.pk for loan in loan_data.loans]
+    archived_asset_loan = loan_data.loans[0]
+    exact_history = borrower_client.get(
+        "/api/loans/",
+        {"asset_id": archived_asset_loan.asset_id},
+    )
+    assert loan_ids(exact_history) == [archived_asset_loan.pk]
 
 
 @pytest.mark.parametrize("method", ["put", "patch", "delete"])

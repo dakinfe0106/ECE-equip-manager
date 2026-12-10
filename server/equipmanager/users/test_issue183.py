@@ -83,6 +83,24 @@ def test_technician_can_patch_permitted_fields_only(edit_accounts):
 
 
 @pytest.mark.django_db
+def test_technician_cannot_edit_their_own_profile_from_account_management(edit_accounts):
+    editor, _target = edit_accounts
+    client = APIClient()
+    client.force_authenticate(editor)
+
+    response = patch_account(
+        client,
+        f"/api/technicians/{editor.pk}/",
+        {"first_name": "Changed"},
+    )
+
+    assert response.status_code == 403
+    assert response.data["detail"] == "Update your own profile in Account Settings."
+    editor.refresh_from_db()
+    assert editor.first_name == "Editor"
+
+
+@pytest.mark.django_db
 def test_patch_rejects_blank_first_name_and_invalid_email(edit_accounts):
     editor, target = edit_accounts
     client = APIClient()

@@ -8,10 +8,12 @@ export interface AssetRecord {
   serial_number: string
   acquisition_date: string | null
   status: 'Available' | 'On_Loan' | 'Under_Maintenance' | 'Retired'
+  is_deleted: boolean
   equipment_type: {
     type_id: number
     name: string
     description: string
+    is_deleted?: boolean
     required_certifications?: {
       certification_id: number
       name: string
@@ -19,6 +21,7 @@ export interface AssetRecord {
     category: {
       category_id: number
       name: string
+      is_deleted?: boolean
     }
   }
 }
@@ -71,6 +74,7 @@ export interface AssetFilters {
   categoryId?: number | null
   equipmentTypeId?: number | null
   status?: AssetStatus
+  includeArchived?: boolean
 }
 
 export class AssetLookupError extends Error {
@@ -233,6 +237,9 @@ export async function fetchAssets(
   if (filters.status) {
     params.set('status', filters.status)
   }
+  if (filters.includeArchived) {
+    params.set('deleted', 'all')
+  }
   const response = await sessionFetch(`${apiBaseUrl}/assets/?${params}`, {
     credentials: 'include',
   })
@@ -286,4 +293,12 @@ export function retireAsset(assetId: number): Promise<AssetRecord> {
 
 export function reactivateAsset(assetId: number): Promise<AssetRecord> {
   return postJson(`/assets/${assetId}/reactivate/`, {}, 'Asset reactivation')
+}
+
+export function archiveAsset(assetId: number): Promise<AssetRecord> {
+  return postJson(`/assets/${assetId}/archive/`, {}, 'Asset archiving')
+}
+
+export function restoreAsset(assetId: number): Promise<AssetRecord> {
+  return postJson(`/assets/${assetId}/restore/`, {}, 'Asset restoration')
 }

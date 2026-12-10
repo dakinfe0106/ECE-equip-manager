@@ -14,6 +14,7 @@ function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
     serial_number: '',
     acquisition_date: '2022-09-01',
     status: 'Available',
+    is_deleted: false,
     equipment_type: {
       type_id: 3,
       name: 'Oscilloscope',
@@ -117,11 +118,23 @@ describe('Assets page controls', () => {
     expect(html).toContain('Filters')
   })
 
-  it('shows Include Archived as a disabled checkbox', () => {
-    const html = renderToString(<AssetArchiveToggle />)
+  it('shows a checked, enabled Include Archived checkbox when selected', () => {
+    const html = renderToString(
+      <AssetArchiveToggle checked onChange={noop} />,
+    )
 
     expect(html).toContain('Include Archived')
-    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/)
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked=""/)
+    expect(html).not.toMatch(/<input[^>]*disabled=""/)
+  })
+
+  it('distinguishes an archived Retired asset from an active Retired asset', () => {
+    const html = renderTable({
+      assets: [makeAsset({ is_deleted: true, status: 'Retired' })],
+    })
+
+    expect(html).toContain('Archived')
+    expect(html).toContain('Retired')
   })
 
   it('shows View by with the List, Category, and Equipment Type options', () => {

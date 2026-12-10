@@ -44,12 +44,7 @@ def asset(equipment_type):
 
 @pytest.fixture
 def borrower(db):
-    borrower = Borrower.objects.create(first_name="Sample", unb_id="S0000001")
-    # Checkout requires the borrower to be on the current annual list.
-    importer = get_user_model().objects.create_user(username="roster-importer", role="TECHNICIAN")
-    roster = AnnualBorrowerRoster.objects.create(year=2026, imported_by=importer)
-    AnnualBorrowerRosterEntry.objects.create(annual_roster=roster, borrower=borrower, username="sample")
-    return borrower
+    return Borrower.objects.create(first_name="Sample", unb_id="S0000001")
 
 
 @pytest.fixture
@@ -89,9 +84,6 @@ def rule_error(func, asset):
     return excinfo.value.detail
 
 
-# Services
-
-
 def test_retire_available_asset_sets_retired(asset):
     retired = retire_asset(asset_id=asset.pk)
 
@@ -100,7 +92,7 @@ def test_retire_available_asset_sets_retired(asset):
     assert asset.status == Asset.Status.RETIRED
 
 
-def test_retire_rejects_on_loan_asset(asset, borrower):
+def test_retire_rejects_active_loan(asset, borrower):
     open_loan(asset, borrower)
     set_status(asset, Asset.Status.ON_LOAN)
 
@@ -109,7 +101,7 @@ def test_retire_rejects_on_loan_asset(asset, borrower):
     assert asset.status == Asset.Status.ON_LOAN
 
 
-def test_retire_rejects_available_asset_with_open_loan_row(asset, borrower):
+def test_retire_rejects_open_loan_even_if_asset_is_available(asset, borrower):
     open_loan(asset, borrower)
 
     assert rule_error(retire_asset, asset) == {"status": ASSET_ON_LOAN}
@@ -117,13 +109,10 @@ def test_retire_rejects_available_asset_with_open_loan_row(asset, borrower):
     assert asset.status == Asset.Status.AVAILABLE
 
 
-def test_retire_rejects_under_maintenance_status(asset):
+def test_retire_rejects_maintenance_status_or_open_record(asset, technician):
     set_status(asset, Asset.Status.UNDER_MAINTENANCE)
-
     assert rule_error(retire_asset, asset) == {"status": ASSET_IN_MAINTENANCE}
-
-
-def test_retire_rejects_available_asset_with_open_maintenance_row(asset, technician):
+    set_status(asset, Asset.Status.AVAILABLE)
     open_maintenance(asset, technician)
 
     assert rule_error(retire_asset, asset) == {"status": ASSET_IN_MAINTENANCE}
@@ -131,7 +120,7 @@ def test_retire_rejects_available_asset_with_open_maintenance_row(asset, technic
     assert asset.status == Asset.Status.AVAILABLE
 
 
-def test_retire_rejects_already_retired(asset):
+def test_retire_rejects_already_retired_asset(asset):
     set_status(asset, Asset.Status.RETIRED)
 
     assert rule_error(retire_asset, asset) == {"status": NOT_AVAILABLE}
@@ -151,7 +140,7 @@ def test_reactivate_retired_asset_sets_available(asset):
     "status",
     (Asset.Status.AVAILABLE, Asset.Status.ON_LOAN, Asset.Status.UNDER_MAINTENANCE),
 )
-def test_reactivate_rejects_non_retired(asset, status):
+def test_reactivate_rejects_non_retired_asset(asset, status):
     set_status(asset, status)
 
     assert rule_error(reactivate_asset, asset) == {"status": NOT_RETIRED}
@@ -161,9 +150,14 @@ def test_reactivate_rejects_non_retired(asset, status):
 
 @pytest.mark.parametrize("archived", ("asset", "type", "category"))
 @pytest.mark.parametrize("service", (retire_asset, reactivate_asset))
-def test_lifecycle_rejects_archived_asset(asset, archived, service):
-    set_status(asset, Asset.Status.RETIRED if service is reactivate_asset else Asset.Status.AVAILABLE)
-    record = {"asset": asset, "type": asset.type, "category": asset.type.category}[archived]
+def test_lifecycle_rejects_archived_records(asset, archived, service):
+    set_status(
+        asset,
+        Asset.Status.RETIRED if service is reactivate_asset else Asset.Status.AVAILABLE,
+    )
+    record = {"asset": asset, "type": asset.type, "category": asset.type.category}[
+        archived
+    ]
     record.is_deleted = True
     record.save(update_fields=("is_deleted",))
 
@@ -171,7 +165,9 @@ def test_lifecycle_rejects_archived_asset(asset, archived, service):
         service(asset_id=asset.pk)
 
 
-def test_retire_and_reactivate_keep_history(asset, borrower, technician):
+def test_lifecycle_changes_preserve_loan_and_maintenance_history(
+    asset, borrower, technician
+):
     loan = open_loan(asset, borrower)
     loan.actual_return_date = date(2026, 11, 5)
     loan.return_condition = Loan.ReturnCondition.INTACT
@@ -189,16 +185,13 @@ def test_retire_and_reactivate_keep_history(asset, borrower, technician):
     assert MaintenanceRecord.objects.filter(pk=record.pk).values().get() == record_before
 
 
-# API
-
-
 def client_for(role):
     user = get_user_model().objects.create_user(
         username=f"lifecycle-{role.lower()}", password="test-password", role=role
     )
     client = APIClient()
     client.force_authenticate(user=user)
-    return client
+    return client, user
 
 
 def retire_url(asset):
@@ -210,7 +203,7 @@ def reactivate_url(asset):
 
 
 def test_technician_can_retire_and_reactivate(asset):
-    client = client_for("TECHNICIAN")
+    client, _ = client_for("TECHNICIAN")
 
     retired = client.post(retire_url(asset))
     assert retired.status_code == 200
@@ -222,15 +215,15 @@ def test_technician_can_retire_and_reactivate(asset):
     assert reactivated.json()["status"] == "Available"
 
 
-def test_administrator_can_retire(asset):
-    response = client_for("ADMINISTRATOR").post(retire_url(asset))
+def test_administrator_can_retire_asset(asset):
+    response = client_for("ADMINISTRATOR")[0].post(retire_url(asset))
 
     assert response.status_code == 200
     assert response.json()["status"] == "Retired"
 
 
-def test_faculty_cannot_retire_or_reactivate(asset):
-    client = client_for("FACULTY")
+def test_faculty_cannot_retire_or_reactivate_asset(asset):
+    client = client_for("FACULTY")[0]
 
     assert client.post(retire_url(asset)).status_code == 403
     set_status(asset, Asset.Status.RETIRED)
@@ -239,24 +232,24 @@ def test_faculty_cannot_retire_or_reactivate(asset):
     assert asset.status == Asset.Status.RETIRED
 
 
-def test_anonymous_cannot_retire(asset):
+def test_anonymous_user_cannot_retire_asset(asset):
     assert APIClient().post(retire_url(asset)).status_code == 403
     asset.refresh_from_db()
     assert asset.status == Asset.Status.AVAILABLE
 
 
-def test_retire_on_loan_returns_400_with_message(asset, borrower):
+def test_retire_on_loan_returns_rule_message(asset, borrower):
     open_loan(asset, borrower)
     set_status(asset, Asset.Status.ON_LOAN)
 
-    response = client_for("TECHNICIAN").post(retire_url(asset))
+    response = client_for("TECHNICIAN")[0].post(retire_url(asset))
 
     assert response.status_code == 400
     assert response.json() == {"status": [ASSET_ON_LOAN]}
 
 
-def test_second_retire_returns_400(asset):
-    client = client_for("TECHNICIAN")
+def test_second_retire_is_rejected(asset):
+    client = client_for("TECHNICIAN")[0]
     assert client.post(retire_url(asset)).status_code == 200
 
     response = client.post(retire_url(asset))
@@ -265,15 +258,15 @@ def test_second_retire_returns_400(asset):
     assert response.json() == {"status": [NOT_AVAILABLE]}
 
 
-def test_reactivate_available_asset_returns_400(asset):
-    response = client_for("TECHNICIAN").post(reactivate_url(asset))
+def test_reactivate_available_asset_is_rejected(asset):
+    response = client_for("TECHNICIAN")[0].post(reactivate_url(asset))
 
     assert response.status_code == 400
     assert response.json() == {"status": [NOT_RETIRED]}
 
 
 def test_retire_archived_or_missing_asset_returns_404(asset):
-    client = client_for("TECHNICIAN")
+    client = client_for("TECHNICIAN")[0]
     asset.is_deleted = True
     asset.save(update_fields=("is_deleted",))
 
@@ -282,7 +275,7 @@ def test_retire_archived_or_missing_asset_returns_404(asset):
     assert client.post("/api/assets/999999/reactivate/").status_code == 404
 
 
-def test_retire_requires_csrf(asset):
+def test_retire_requires_csrf(asset, db):
     user = get_user_model().objects.create_user(
         username="csrf-tech", password="test-password", role="TECHNICIAN"
     )
@@ -294,8 +287,8 @@ def test_retire_requires_csrf(asset):
     assert asset.status == Asset.Status.AVAILABLE
 
 
-def test_retired_asset_still_listed(asset):
-    client = client_for("TECHNICIAN")
+def test_retired_asset_remains_listed(asset):
+    client = client_for("TECHNICIAN")[0]
     client.post(retire_url(asset))
 
     response = client.get("/api/assets/", {"status": "Retired"})
@@ -304,8 +297,14 @@ def test_retired_asset_still_listed(asset):
     assert [row["asset_identifier"] for row in response.json()["results"]] == ["LIFE-001"]
 
 
-def test_retired_asset_cannot_be_checked_out_until_reactivated(asset, borrower):
-    client = client_for("TECHNICIAN")
+def test_retired_asset_requires_reactivation_before_checkout(asset, borrower):
+    client, technician = client_for("TECHNICIAN")
+    roster = AnnualBorrowerRoster.objects.create(year=2026, imported_by=technician)
+    AnnualBorrowerRosterEntry.objects.create(
+        annual_roster=roster,
+        borrower=borrower,
+        username="sample",
+    )
     checkout = {
         "asset_id": asset.pk,
         "borrower_id": borrower.pk,

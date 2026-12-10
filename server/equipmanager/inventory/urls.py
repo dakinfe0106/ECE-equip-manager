@@ -26,6 +26,16 @@ urlpatterns = [
         name="category-equipment-type-list",
     ),
     path(
+        "categories/<int:pk>/archive/",
+        views.CategoryArchive.as_view(),
+        name="category-archive",
+    ),
+    path(
+        "categories/<int:pk>/restore/",
+        views.CategoryRestore.as_view(),
+        name="category-restore",
+    ),
+    path(
         "certifications/",
         views.CertificationListCreate.as_view(),
         name="certification-list",
@@ -39,6 +49,16 @@ urlpatterns = [
         "equipment-types/<int:pk>/certifications/",
         views.EquipmentTypeCertificationRequirements.as_view(),
         name="equipment-type-certifications",
+    ),
+    path(
+        "equipment-types/<int:pk>/archive/",
+        views.EquipmentTypeArchive.as_view(),
+        name="equipment-type-archive",
+    ),
+    path(
+        "equipment-types/<int:pk>/restore/",
+        views.EquipmentTypeRestore.as_view(),
+        name="equipment-type-restore",
     ),
     path("assets/", views.AssetListCreateAPIView.as_view(), name="asset-list"),
     path("assets/export/", InventoryExport.as_view(), name="asset-export"),
@@ -59,5 +79,7 @@ urlpatterns = [
         views.AssetReactivate.as_view(),
         name="asset-reactivate",
     ),
+    path("assets/<int:pk>/archive/", views.AssetArchive.as_view(), name="asset-archive"),
+    path("assets/<int:pk>/restore/", views.AssetRestore.as_view(), name="asset-restore"),
     path("assets/lookup/", views.AssetListCreateAPIView.as_view(), name="asset-lookup"),
 ]

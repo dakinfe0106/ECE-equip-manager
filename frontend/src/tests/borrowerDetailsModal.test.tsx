@@ -42,8 +42,9 @@ describe('BorrowerDetailsModal', () => {
     expect(screen.getByText('Overdue')).toBeTruthy()
     expect(screen.getByText('Unavailable')).toBeTruthy()
     expect(screen.getByText('1', { exact: true })).toBeTruthy()
-    expect(screen.getByText('Eligibility is provisional. Certifications are not yet verified.')).toBeTruthy()
-    expect(screen.queryByText(/equipment/i)).toBeNull()
+    expect(screen.getByText(
+      'Eligibility covers authorization, overdue loans, and reviewed damage. Required certifications are checked at checkout for the selected equipment type.',
+    )).toBeTruthy()
     expect(screen.queryByText(/Legacy negligent damage indicator|Flag recorded|No flag recorded/)).toBeNull()
     expect(screen.getByRole('button', { name: /View Borrowing Records/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Manage Damage Flags' })).toBeTruthy()

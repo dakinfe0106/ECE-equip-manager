@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
+    # Passwords are opaque credentials: whitespace is significant.
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 
@@ -89,8 +90,6 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         except DjangoValidationError as exc:
             raise serializers.ValidationError({'new_password': list(exc.messages)}) from exc
         return attrs
-
-
 class TechnicianAccountSerializer(serializers.ModelSerializer):
     """Read-only account details returned by technician management endpoints."""
 

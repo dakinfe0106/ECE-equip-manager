@@ -162,11 +162,12 @@ def test_invalid_export_selections_return_400(client, params):
     assert export(client, **params).status_code == 400
 
 
-@pytest.mark.parametrize("role", ["TECHNICIAN", "FACULTY", "ADMINISTRATOR"])
-def test_exports_preserve_role_permissions_and_borrower_privacy(role, records):
+def test_technician_exports_preserve_borrower_privacy(records):
     client = APIClient()
-    user = get_user_model()(role=role, is_active=True)
-    client.force_authenticate(user)
+    user = get_user_model().objects.create_user(
+        username="export-technician", role="TECHNICIAN", is_active=True
+    )
+    client.force_login(user)
     book = workbook(export(client, reports=["borrowers"], year=2025))
     assert list(book["Borrower Activity"].values)[1:] == [
         ("1 loan", 0),
@@ -178,6 +179,14 @@ def test_exports_preserve_role_permissions_and_borrower_privacy(role, records):
     assert "TEST-ONLY" not in values
     assert "Synthetic" not in values
     assert "borrower_id" not in values
+
+
+@pytest.mark.parametrize("role", ["FACULTY", "ADMINISTRATOR"])
+def test_non_technicians_cannot_export(role, records):
+    client = APIClient()
+    user = get_user_model().objects.create_user(username=role, role=role)
+    client.force_login(user)
+    assert export(client, reports=["availability"]).status_code == 403
 
 
 def test_export_requires_an_active_session_and_is_read_only(client):

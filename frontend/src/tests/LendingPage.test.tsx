@@ -215,6 +215,30 @@ describe('LendingPage review improvements', () => {
     })
   })
 
+  it('filters lending history by the exact asset ID from the URL', async () => {
+    mockedFetchLoans.mockResolvedValue([sampleLoan])
+
+    renderLendingPage(['/loans?asset_id=10'])
+
+    expect(screen.getByText(/Showing lending history for asset ID/).textContent)
+      .toContain('10')
+    await waitFor(() => {
+      expect(mockedFetchLoans).toHaveBeenCalledWith(
+        expect.any(Object),
+        '',
+        undefined,
+        '10',
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear asset filter' }))
+
+    await waitFor(() => {
+      expect(mockedFetchLoans).toHaveBeenLastCalledWith(expect.any(Object), '')
+    })
+    expect(screen.queryByText(/Showing lending history for asset ID/)).toBeNull()
+  })
+
   it('filters to the exact borrower and clears only that filter', async () => {
     mockedFetchLoans.mockResolvedValue([sampleLoan])
 

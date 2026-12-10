@@ -110,16 +110,23 @@ describe('Login and session flow', () => {
     expect(loginRequests).toBe(0)
   })
 
-  it.each([
-    ['TECHNICIAN', 'Technician'], ['FACULTY', 'Faculty'], ['ADMINISTRATOR', 'Administrator'],
-  ])('shows the backend %s role with the current name and initials', async (role, role_label) => {
+  it('shows the active Technician role with the current name and initials', async () => {
     signedIn = true
-    server.use(http.get(`${apiBaseUrl}/auth/me/`, () => HttpResponse.json({ ...user, role, role_label })))
+    server.use(http.get(`${apiBaseUrl}/auth/me/`, () => HttpResponse.json({ ...user, role: 'TECHNICIAN', role_label: 'Technician' })))
     renderApp('/assets')
     expect(await screen.findByText('Test Technician')).toBeTruthy()
-    expect(within(screen.getByRole('complementary')).getByText(role_label)).toBeTruthy()
+    expect(within(screen.getByRole('complementary')).getByText('Technician')).toBeTruthy()
     expect(within(screen.getByRole('complementary')).getByText('TE')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+  })
+
+  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access when returned by the session check', async (role) => {
+    signedIn = true
+    server.use(http.get(`${apiBaseUrl}/auth/me/`, () => HttpResponse.json({ ...user, role })))
+    renderApp('/assets')
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeTruthy()
+    expect(screen.queryByText('Test Technician')).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull()
   })
 
   it('falls back to the username when the user has no name', async () => {

@@ -11,6 +11,9 @@ import AssetViewBy from '../features/assets/components/AssetViewBy'
 import AddAssetAction from '../features/assets/components/AddAssetAction'
 import AssetDetails from '../features/assets/components/AssetDetails'
 import AddAssetModal from '../features/assets/components/AddAssetModal'
+import ManageCategoriesTypesModal from '../features/categories/components/ManageCategoriesTypesModal'
+import { hasPermission } from '../features/auth/api'
+import { useAuth } from '../features/auth/useAuth'
 import { assetStatusLabels, fetchCategories, fetchEquipmentTypes, type AssetFilters, type AssetRecord, type AssetStatus, type CategoryOption, type EquipmentTypeOption } from '../features/assets/api'
 import { groupAssets, type AssetView } from '../features/assets/groupAssets'
 import useAllAssets from '../features/assets/hooks/useAllAssets'
@@ -19,6 +22,8 @@ import useAssets from '../features/assets/hooks/useAssets'
 const groupNames = { category: ['category', 'categories'], type: ['equipment type', 'equipment types'] }
 
 export default function AssetsPage() {
+  const { user } = useAuth()
+  const canManageTaxonomy = hasPermission(user, 'inventory.delete_category')
   const [assetIdentifier, setAssetIdentifier] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
@@ -33,7 +38,9 @@ export default function AssetsPage() {
   // Bumped after a create, since the modal may have added a category or equipment type.
   const [optionsVersion, setOptionsVersion] = useState(0)
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false)
+  const [isTaxonomyManagerOpen, setIsTaxonomyManagerOpen] = useState(false)
   const [createdAsset, setCreatedAsset] = useState<AssetRecord | null>(null)
+  const [lifecycleMessage, setLifecycleMessage] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(null)
   const [view, setView] = useState<AssetView>('list')
   const list = useAssets()
@@ -72,6 +79,7 @@ export default function AssetsPage() {
   ) => {
     setSelectedAssetId(null)
     setCreatedAsset(null)
+    setLifecycleMessage('')
     if (nextView === 'list') {
       void list.loadAssets(page, search, selectedFilters)
     } else {
@@ -149,8 +157,42 @@ export default function AssetsPage() {
   }
 
   const replaceAsset = (updatedAsset: AssetRecord) => {
+    const archiveStateChanged =
+      selectedAsset !== undefined &&
+      selectedAsset.is_deleted !== updatedAsset.is_deleted
     list.replaceAsset(updatedAsset)
     all.replaceAsset(updatedAsset)
+
+    if (!archiveStateChanged) return
+
+    setLifecycleMessage(
+      updatedAsset.is_deleted
+        ? `Asset ${updatedAsset.asset_identifier} was archived.`
+        : `Asset ${updatedAsset.asset_identifier} was restored.`,
+    )
+
+    if (view === 'list') {
+      const visibleCount =
+        list.totalCount - Number(updatedAsset.is_deleted && !filters.includeArchived)
+      const lastPage = Math.max(1, Math.ceil(visibleCount / list.pageSize))
+      void list.loadAssets(
+        Math.min(list.currentPage, lastPage),
+        appliedSearch,
+        filters,
+      )
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
+  }
+
+  const handleTaxonomyChanged = () => {
+    setOptionsVersion((version) => version + 1)
+    setSelectedAssetId(null)
+    if (view === 'list') {
+      void list.loadAssets(list.currentPage, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
   }
 
   return (
@@ -164,13 +206,27 @@ export default function AssetsPage() {
         actions={
           <>
             <AssetViewBy value={view} onChange={changeView} />
+            {canManageTaxonomy && (
+              <button
+                type="button"
+                className="min-h-10 rounded-lg border border-line bg-white px-3 text-[11px] font-semibold text-body hover:bg-page focus-visible:outline-2 focus-visible:outline-primary"
+                onClick={() => setIsTaxonomyManagerOpen(true)}
+              >
+                Manage Categories &amp; Types
+              </button>
+            )}
             <AddAssetAction onClick={() => setIsAddAssetOpen(true)} />
           </>
         }
       />
 
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden" label="Asset search results">
-        <AssetArchiveToggle />
+        <AssetArchiveToggle
+          checked={Boolean(filters.includeArchived)}
+          onChange={(includeArchived) =>
+            applyFilters({ ...filters, includeArchived })
+          }
+        />
         <AssetSearchToolbar
           key={status}
           assetIdentifier={assetIdentifier}
@@ -203,6 +259,15 @@ export default function AssetsPage() {
           </div>
         )}
 
+        {lifecycleMessage && (
+          <p
+            className="mx-[17px] mt-[13px] mb-0 rounded-lg border border-success/20 bg-success-soft px-[11px] py-[9px] text-[11px] text-success"
+            role="status"
+          >
+            {lifecycleMessage}
+          </p>
+        )}
+
         {shown.errorMessage && (
           <AssetLoadError
             isLoading={shown.isLoading}
@@ -229,7 +294,9 @@ export default function AssetsPage() {
           errorMessage={shown.errorMessage}
           groups={groups}
           isLoading={shown.isLoading}
-          hasActiveFilters={Boolean(filters.categoryId || filters.equipmentTypeId)}
+          hasActiveFilters={Boolean(
+            filters.categoryId || filters.equipmentTypeId || filters.includeArchived || filters.status,
+          )}
           onSelectAsset={setSelectedAssetId}
           selectedAssetId={selectedAssetId}
         />
@@ -264,6 +331,12 @@ export default function AssetsPage() {
         <AddAssetModal
           onClose={() => setIsAddAssetOpen(false)}
           onCreated={handleAssetCreated}
+        />
+      )}
+      {isTaxonomyManagerOpen && (
+        <ManageCategoriesTypesModal
+          onClose={() => setIsTaxonomyManagerOpen(false)}
+          onDataChanged={handleTaxonomyChanged}
         />
       )}
     </section>

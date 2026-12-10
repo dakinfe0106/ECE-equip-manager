@@ -16,7 +16,7 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 
 ## 1. Current state
 
-- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
+- `inventory` provides authenticated category, equipment-type, and certification lookups and creation, equipment-type certification requirements, paginated asset listing/search, asset creation, asset detail/update endpoints, and a category summary list and per-category equipment-type list for the Categories page. Certification names are trimmed and unique ignoring case. Requirements belong to equipment types and are returned in type and asset representations. Asset status remains server-controlled; newly created assets start as `Available`. Technicians and Administrators can retire/reactivate assets and archive/restore assets through dedicated transactional endpoints; archive/restore changes only `is_deleted`, preserves operational status and history, and rejects assets with open loans or maintenance. Asset listing supports the Include Archived filter; restore is blocked while its equipment type or category is archived. These operations require no schema change. The inventory API also provides equipment availability analytics grouped by equipment type. Staff can add assets from an equipment spreadsheet; see [Record imports](#record-imports).
 - `lending` provides the documented `Borrower` model, authenticated list/create/detail/update endpoints, and persistent reviewed damage incidents with edit auditing. `GET /api/borrowers/` returns active open-loan counts plus backend-calculated standing and provisional eligibility; a currently authorized borrower with no overdue open loans and fewer than three unresolved reviewed damage incidents is `eligible`, while missing authorization, overdue loans, or a damage restriction is `ineligible`. `unavailable` is reserved for unknown required borrower inputs when no known restriction already makes the borrower ineligible. `POST /api/borrowers/` manually registers a borrower (`is_manual_enrollment=True`) with unique `unb_id` validation across all rows, including soft-deleted records. The API exposes an effective `display_name`, imported username when available, `is_manual_enrollment`, the separate legacy negligent-damage boolean, eligibility, standing, open-loan count, unresolved reviewed incident count, warning level, and damage-based eligibility. `PATCH /api/borrowers/<borrower_id>/` updates `display_name`; legacy `first_name`/`last_name` payloads remain supported. `POST` and `PATCH` also accept `certification_ids`; on `PATCH` the list replaces the borrower's certifications, an empty list removes them all, and omitting it leaves them unchanged. Duplicate or unknown IDs return 400. The detail response lists the borrower's `certifications` as `{certification_id, name}`. Borrower-scoped damage-flag endpoints list history, record reviewed incidents, edit existing incidents, and resolve them with a reason. Only Technicians and Administrators may use these endpoints. Resolution records the authenticated staff member server-side; the API keeps `resolved_by` as the username and adds read-only `resolved_by_display_name`, using the full name when available and username otherwise. `POST /api/borrowers/annual-import/` validates and atomically reconciles the current annual authorization list; see [database.md](database.md#import-reporting-retention). The annual-list upload is available from the Import Records tab on `/import-export`, alongside the equipment spreadsheet import. Inventory and lending exports remain available on the Export Records tab. Checkout enforces current-list authorization plus existing overdue-loan and damage-based restrictions. Certification expiry rules remain pending client input; provisional `eligible` status does not verify required equipment certifications. The lending API also provides utilization, borrowing-summary, borrower-activity, and available-year analytics endpoints.
 - `maintenance` provides role-protected maintenance record list/create/detail/update/completion endpoints and an active-technician lookup; creating and completing records update asset status transactionally.
 - `lending` also provides loan listing and filtering via `GET /api/loans/`, checkout via `POST /api/loans/`, and active-loan expected return date changes via `PATCH /api/loans/<loan_id>/`. Equipment returns are processed through POST /api/loans/<loan_id>/return/.
@@ -24,7 +24,11 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 - DRF defaults are `SessionAuthentication` and `IsAuthenticated`. Inventory endpoints enforce the role policy in [database.md section 5](database.md#5-permissions-scope). The paginated asset list supports case-insensitive search across Asset ID and name, plus combined category and equipment-type filters.
 - Analytics endpoints are read-only and require an authenticated session. The report endpoints live with the owning data: inventory owns availability; lending owns utilization and borrowing activity. They return JSON by default and generate `.xlsx` files on the server with the pinned `openpyxl` dependency when `export=xlsx` is requested.
 - `/api/health/` is a plain Django view, so DRF authentication does not apply to it.
-- The `users` app provides CSRF, login, logout, current-user, Technician profile/password, and Technician-account management endpoints for application-managed sessions (see [section 6](#6-authentication-endpoints)). Technician account creation and deactivation are restricted to active Technicians; account deactivation preserves history and protects the last active Technician.
+
+Only active Technician accounts can sign in to the EMS or access protected application APIs. `TechnicianOnlyEMSAccessMiddleware` enforces this after session authentication; frontend route guards are additional UX protection, not the security boundary. Faculty and Administrator application roles are denied EMS access. Django admin and deployment operations remain separate and require Django staff/superuser privileges.
+
+App-specific permission descriptions below are subordinate to this global gate. Existing role permission classes remain defense in depth and cannot grant a non-Technician access to an EMS API.
+- The `users` app provides CSRF, login, logout, current-user, Technician profile/password, and Technician-account management endpoints for application-managed sessions (see [section 6](#6-authentication-endpoints)). Technician account creation, deactivation, and restoration are restricted to active Technicians; these operations preserve the existing account and its history, and deactivation protects the last active Technician.
 
 ## 2. App layout
 
@@ -44,8 +48,10 @@ unresolved reviewed damage incidents produce `eligible`; missing authorization,
 overdue equipment, or three or more such incidents produce `ineligible`.
 `unavailable` is reserved for a required per-borrower input that is unknown
 when no known restriction already makes the borrower ineligible.
-This status does not include certification verification and must not be read as
-confirmation that a borrower holds required equipment certifications.
+This status does not include equipment-specific certification requirements and
+must not be read as confirmation that a borrower holds the certifications
+required by any particular equipment type. Checkout verifies those assignments
+against the selected asset's equipment type on both the client and server.
 
 The optional `standing` values are `good_standing`, `first_warning`,
 `final_warning`, `restricted`, and `overdue`. Overdue takes precedence over
@@ -56,9 +62,9 @@ filtered queryset. Invalid nonempty filter values return 400.
 
 `GET /api/borrowers/<borrower_id>/` and the response to `PATCH` include the
 same eligibility, standing, and open-loan count fields as the list, along with
-the identity and damage summary. Both endpoints use the same restriction
-calculation; the detail response does not return certification or individual
-active/overdue loan details.
+the identity, damage summary, and assigned certifications. Both endpoints use
+the same restriction calculation; the detail response does not return
+individual active/overdue loan details.
 
 Borrower create and edit forms submit a single `display_name`. For new manual
 borrowers, the complete unsplit display name is also stored in legacy
@@ -83,11 +89,15 @@ YYYY-MM-DD. Return date and condition are null for open loans; returned
 conditions are `Intact` or `Damaged`.
 
 
-The endpoint permits authenticated active Technicians and Administrators through
-`LoanReadPermissions`; Faculty and unsupported roles are denied. Checkout and active-loan date changes use the same role checks.
+The endpoint's app-level permission class permits authenticated active
+Technicians; non-Technician access is also rejected by the global EMS access
+middleware. Checkout and active-loan date changes retain their app-level checks.
 
 Supported query parameters (combined with AND):
 
+- `asset_id`: exact asset primary-key match that returns all lending history
+  for that asset, including returned loans and history for retired or archived
+  assets.
 - `borrower_unb_id`: exact, trimmed UNB ID match that limits results to one
   borrower's full loan history, including active, overdue, and returned loans.
   It is independent of general text search and may be cleared in the Lending UI
@@ -125,7 +135,10 @@ The service locks the borrower first (the same row used by damage-flag services)
 then the asset. It rejects soft-deleted borrowers, assets, types, and categories;
 borrowers not present in the current annual roster; assets not Available;
 existing open loans on the asset; borrower overdue open loans; and
-damage-ineligible borrowers using `damage_flag_summary()`.
+damage-ineligible borrowers using `damage_flag_summary()`. It also compares
+required certifications for the asset's equipment type with the borrower's
+assigned certifications and returns the missing names when rejecting checkout.
+This equipment-specific check does not apply expiry rules.
 Only unresolved reviewed persistent incidents count: fewer than three permits
 checkout; three or more denies it. The legacy boolean is not authoritative.
 
@@ -139,27 +152,28 @@ A successful checkout returns 201 with the same twelve fields as the GET loan
 representation, null return fields, and calculated `on_loan` status. GET search,
 filters, ordering, and permissions remain unchanged. Session writes require CSRF.
 
-**Unresolved Issue #113 dependency:** Certification and TypeCertification are
-implemented in `inventory`, and BorrowerCertification in `lending`. Checkout
-still does not verify that a borrower holds each required certification.
-Borrower `eligible` status is provisional and reflects only annual
-authorization, overdue loans, and reviewed damage incidents; it does not claim
-full Issue #113 acceptance. Annual-list membership remains required for
-checkout. Issue #104's optional expiry date is not implemented: the schema has
-no expiry column, so assignments stay until removed.
+**Issue #113 certification enforcement:** Certification and TypeCertification
+are implemented in `inventory`, and BorrowerCertification in `lending`.
+Checkout rejects a borrower who lacks any certification required by the
+selected equipment type. Borrower `eligible` status remains separate and
+provisional: it reflects only annual authorization, overdue loans, and reviewed
+damage incidents. Annual-list membership remains required for checkout.
+Issue #104's optional expiry date is not implemented: the schema has no expiry
+column, so assignments stay until removed.
 
 ### Issue #122: certification catalog
 
-`GET /api/certifications/` lists certification IDs and names to authenticated
-application roles. `POST /api/certifications/` is limited to Technicians and
-Administrators and accepts `{ "name": "WHMIS" }`. Names are trimmed, required,
-and unique ignoring case; duplicate names return 400, including when concurrent
-requests race.
+`GET /api/certifications/` lists certification IDs and names to active
+Technicians. `POST /api/certifications/` accepts `{ "name": "WHMIS" }` from an
+active Technician. Names are trimmed, required, and unique ignoring case;
+duplicate names return 400, including when concurrent requests race.
 
 The Assets form displays the catalog and lets Technicians add certification
 names. Equipment-type requirements are described in the Issue #107 section
-below; borrower assignments are described under `lending`, and expiry and
-checkout enforcement are not implemented.
+below; borrower assignments are described under `lending`. Checkout verifies
+the selected asset's equipment-type requirements against the borrower's
+assigned certifications on both frontend and backend. Expiry rules are not
+implemented.
 
 ### Issue #107: equipment-type certification requirements
 
@@ -168,11 +182,12 @@ checkout enforcement are not implemented.
 `GET /api/equipment-types/<type_id>/certifications/` returns the equipment-type
 representation, and `PUT` replaces its requirement set with
 `{ "certification_ids": [1, 2] }`. An empty list clears all requirements.
-Duplicate IDs or unknown certifications return 400. Only Technicians and
-Administrators can change requirements; authenticated Faculty can read them.
+Duplicate IDs or unknown certifications return 400. Active Technicians can
+change requirements; the global EMS access policy limits reads to active
+Technicians as well.
 
-The Assets form lets Technicians and Administrators manage requirements for a
-selected or newly created equipment type. Requirement links use the
+The Assets form lets Technicians manage requirements for a selected or newly
+created equipment type. Requirement links use the
 `TypeCertification` composite primary key. This work builds on the catalog in
 Issue #122; borrower assignments are described under `lending`, and expiry and
 checkout enforcement are not implemented.
@@ -222,10 +237,8 @@ and saves only `expected_return_date`. The view maps a missing loan to 404 and
 `LoanExtensionRuleError` to 400. Other loan fields and related asset/borrower
 records remain unchanged; no schema change or migration is needed.
 
-Only authenticated active Technicians and Administrators may PATCH, using the
-existing loan role permission. Faculty, unsupported roles, inactive users, and
-anonymous users are denied. Session writes retain CSRF protection. PUT is not
-supported. Success returns 200 with the same twelve fields as `LoanListSerializer`
+Only active Technicians may PATCH. Session writes retain CSRF protection. PUT
+is not supported. Success returns 200 with the same twelve fields as `LoanListSerializer`
 and status calculated using `timezone.localdate()`. Existing GET results and
 filters immediately reflect the updated expected return date.
 
@@ -233,8 +246,7 @@ filters immediately reflect the updated expected return date.
 
 `POST /api/loans/<loan_id>/return/` accepts
 `actual_return_date` (YYYY-MM-DD) and `return_condition`
-(`Intact` or `Damaged`). Only authenticated active
-Technicians and Administrators can process returns.
+(`Intact` or `Damaged`). Only active Technicians can process returns.
 
 Missing loans return 404. Invalid input, duplicate returns,
 and return dates before checkout return 400.
@@ -257,7 +269,7 @@ Each app uses only the files it needs:
 | --- | --- |
 | `models.py` | Fields, `TextChoices`, `Meta.constraints`, simple model properties. No multi-step workflows. |
 | `serializers.py` | Input validation and output shape for the API. |
-| `services.py` | Business operations that change several rows or must lock rows: checkout, return, starting and completing maintenance, retirement, reactivation, imports, and damage-flag record/edit/resolve operations. |
+| `services.py` | Business operations that change several rows or must lock rows: checkout, return, starting and completing maintenance, retirement, reactivation, asset archive/restore, imports, and damage-flag record/edit/resolve operations. |
 | `views.py` | HTTP layer only: permissions, parse input with a serializer, call the ORM or a service, return a response. |
 | `permissions.py` | DRF permission classes for the app. |
 | `urls.py` | Explicit `path()` entries for the app's resources. |
@@ -345,8 +357,8 @@ _Proposed_ resource paths, derived from `database.md` tables:
 - Use a separate small serializer for an action's input, for example `LoanReturnSerializer` with `return_condition` and `actual_return_date`.
 - DRF `CharField` trims whitespace and rejects blank values by default. Keep both defaults for required strings (see [Models](#models)).
 - Check uniqueness in the serializer against **all** rows, including soft-deleted ones, using the scope `database.md` defines for each field:
-  - `Category.name`: `Category.find_conflict(name)`, which matches by name key across the whole table.
-  - `EquipmentType.name`: `EquipmentType.find_conflict(category_id, name)`, within the same category only. The same type name may exist in another category.
+  - `Category.name`: `Category.find_conflict(name)`, which matches by normalized name key across the whole table.
+  - `EquipmentType.name`: `EquipmentType.find_conflict(category_id, name)`, which matches by normalized name key within the same category only. The same type name may exist in another category.
   - `Certification.name`: `name__iexact` across the whole table.
   - `Asset.asset_identifier`: generated by `Asset.save()` through `reserve_asset_identifiers()`, which skips IDs that already exist ignoring case. Clients cannot send it. Use `reserve_asset_identifiers(count)` to get IDs for many assets at once, for example in an import.
 - Keep the database constraint as the final guard. Two concurrent requests can both pass the serializer check, so any view that saves directly (including generic CRUD views) must wrap the save in `transaction.atomic()`, catch `IntegrityError` from that unique constraint, and raise a DRF `ValidationError` so the race returns `400`, not `500`.
@@ -419,34 +431,40 @@ The view validates input with a serializer, calls the service, converts its exce
 
 ## 5. Soft deletion
 
-Applies to `Category`, `EquipmentType`, `Asset`, `Borrower`, and the user model (see pending decisions), as listed in `database.md`.
+`Category`, `EquipmentType`, `Asset`, and `Borrower` use `is_deleted` where
+soft deletion is required. `users.User` does not: technician access is
+reversibly deactivated through Django's `is_active` field, and restoration
+reactivates the same account. Loans and maintenance records are retained
+history, not soft-deletable resources.
 
-_Proposed_ implementation:
+Category and EquipmentType archive/restore use dedicated POST actions rather
+than physical DELETE. Category archival is blocked while any non-archived
+equipment type remains. EquipmentType archival is blocked while any
+non-archived asset remains, including Retired assets. Neither operation
+cascades. EquipmentType restoration is blocked until its parent Category is
+active. These operations use transactions and row locks, preserve IDs,
+relationships, certification requirements, and history, and expose archived
+records through the management list filters. Ordinary creation and selection
+lookups continue to exclude archived taxonomy records.
 
-- Add a shared queryset in `equipmanager/soft_delete.py` when the first soft-deletable model is built. It is an abstract helper, not a business app.
-
-  ```python
-  from django.db import models
-
-
-  class SoftDeleteQuerySet(models.QuerySet):
-      def active(self):
-          return self.filter(is_deleted=False)
-
-      def deleted(self):
-          return self.filter(is_deleted=True)
-  ```
-
-- Models declare `objects = SoftDeleteQuerySet.as_manager()`. The default manager still returns every row, so uniqueness checks, restores, and history lookups see deleted records. Views must call `.active()` explicitly; tests must cover that deleted records are hidden.
-- `DELETE /api/<resource>/<pk>/` sets `is_deleted = True` and returns `204`. Override `perform_destroy`; never call `instance.delete()`.
-- Check the dependency rules in `database.md` before deleting, for example a category with active types cannot be deleted.
-- `POST /api/<resource>/<pk>/restore/` clears `is_deleted`. Restoring never creates a new row.
-- `database.md` does not say what happens when the parent of the record being restored is still soft-deleted, for example restoring a type whose category is deleted. Until that is decided (see [pending decisions](#9-pending-decisions)), reject that restore with `400` so a deleted category never ends up with an active type.
-- For users, soft deletion must also block login. See [section 6](#6-authentication-endpoints).
-- _Proposed:_ `GET /api/<resource>/?deleted=true` lists soft-deleted records for users allowed to restore them.
-- In `admin.py`, disable deletion for soft-deletable models by returning `False` from `has_delete_permission`. Admin deletion would bypass the policy.
+Category and EquipmentType serializers do not permit clients to change
+`is_deleted`. Django admin displays the flag read-only and disables physical
+deletion; adding a type through admin is limited to active categories.
 
 Loans and maintenance records are history. They have no `DELETE` endpoint.
+
+Asset archive and restore are implemented as `POST /api/assets/<asset_id>/archive/`
+and `POST /api/assets/<asset_id>/restore/`, not as physical deletion or the generic
+proposed `DELETE` shape. Active Technicians may archive an Available or Retired
+asset only when it has no open loan or maintenance record. Both actions
+use a transaction and lock the asset row. Archive changes only `is_deleted`;
+restore clears that flag only, preserves the prior operational status, and rejects
+the request until the equipment type and category are active. The normal asset
+list excludes deleted assets and assets under deleted parents. `deleted=all`
+includes archived assets (including ones under archived parents) so users can
+inspect them and see why restoration is unavailable; `deleted=true` lists archived
+assets only. Asset representations expose the archive state of the asset and its
+equipment type/category.
 
 ## 6. Authentication endpoints
 
@@ -465,6 +483,7 @@ Implemented in `users/views.py`, `users/serializers.py`, and `users/urls.py`. Re
 | `GET` | `/api/technicians/` | Active Technician only. Lists all Technician accounts, including inactive accounts, with account status. |
 | `POST` | `/api/technicians/` | Active Technician only, CSRF-protected. Creates an active Technician with `{username, first_name, last_name, email, password, confirm_password}`. |
 | `POST` | `/api/technicians/<user_id>/deactivate/` | Active Technician only, CSRF-protected. Deactivates another Technician without deleting their account or history; self-deactivation and deactivation of the last active Technician are blocked. |
+| `POST` | `/api/technicians/<user_id>/restore/` | Active Technician only, CSRF-protected. Reactivates the existing Technician account without changing its credentials or history. |
 
 Notes for the implementation:
 
@@ -473,7 +492,8 @@ Notes for the implementation:
 - Login protection allows five failed attempts in a 15-minute window per normalized username and client IP, then denies sign-in for 15 minutes. Successful sign-in clears that bucket. The database stores only an HMAC bucket key, not the username or IP. Run `python manage.py prune_expired_login_windows` daily to remove expired records.
 - Technician account creation uses Django's `create_user()` password hashing and the configured Django password validators. The management API never accepts a role or Django staff/superuser flags from the client; it always assigns the Technician role. Username duplicates are checked case-insensitively.
 - Account deactivation sets `is_active = False`; it does not delete the user or related lending/maintenance history. A transaction locks the active Technician rows before enforcing the last-active-Technician rule. A Technician cannot deactivate their own account. The management list includes inactive Technician accounts.
-- Run `python manage.py create_initial_technician` once during deployment to create the first EMS Technician. It prompts interactively for the username, name, email, and password; credentials must not be supplied as command-line arguments. It refuses to run while an active Technician already exists. Keep server-shell access restricted; emergency recovery must be performed by an authorized deployment operator after confirming there is no active Technician account.
+- Account restoration sets `is_active = True` on the existing Technician account. It does not create a duplicate or change the account's credentials or related history; repeating the operation leaves the account active.
+- Run `python manage.py create_initial_technician` once during deployment to create the first EMS Technician. It prompts interactively for the username, name, email, and password; credentials must not be supplied as command-line arguments. It refuses to run if any Technician account already exists, active or inactive, or if initialization was previously completed. The persistent TechnicianSetupState record and transactional row locking prevent repeated and concurrent initialization. Keep server-shell access restricted; to recover access when a Technician account is inactive, an authorized deployment operator must restore that existing account through the controlled deployment administration process rather than creating a duplicate bootstrap account.
 - Sessions expire after 30 minutes of inactivity. `SESSION_SAVE_EVERY_REQUEST` refreshes the inactivity deadline on each request. Password-reset links expire after one hour and become invalid immediately after use.
 - Configure `FRONTEND_BASE_URL` and SMTP `EMAIL_*` variables in the local or deployment environment to deliver reset links. Never use the console email backend outside isolated tests because it prints bearer reset links.
 
@@ -481,24 +501,25 @@ Notes for the implementation:
 - DRF skips CSRF checks for anonymous requests, and `APIView.as_view()` returns a CSRF-exempt view. Putting `@csrf_protect` on the class, on `post()`, or around `as_view()` in `urls.py` does **not** work. Use `@method_decorator(csrf_protect, name='dispatch')` on the login view class, and test it with `APIClient(enforce_csrf_checks=True)`.
 - `login()` rotates the CSRF token. The frontend must fetch a new token after logging in.
 - Inactive users (`is_active = False`) cannot log in. Use this to revoke access for temporary staff.
-- The current model has no `is_deleted` field. Revocation uses `is_active`; Django also rejects inactive users on subsequent session-authenticated requests. Future user soft deletion must block login and active sessions; whether to introduce `is_deleted` remains a [pending decision](#9-pending-decisions).
+- The current model has no `is_deleted` field. Technician deactivation uses `is_active`; Django also rejects inactive users on subsequent session-authenticated requests. Restoration sets `is_active = True` on the same account.
 - Session configuration and frontend behavior:
   - `CORS_ALLOW_CREDENTIALS = True`.
   - `CSRF_TRUSTED_ORIGINS` is a comma-separated environment variable documented in `.env.example`; when omitted it defaults to `CORS_ALLOWED_ORIGINS`.
   - Frontend requests use `credentials: 'include'` and send the `X-CSRFToken` header on `POST`, `PATCH`, and `DELETE`.
   - Login/logout obtain a CSRF token immediately before submission. Login fetches a refreshed token after Django rotates it. Existing asset writes use the current CSRF cookie.
   - `AuthProvider` checks `/auth/me/` at startup. A business request with `403` triggers a background session recheck without replaying the operation. A valid session retains the page's permission/CSRF error; an anonymous session returns to login.
-  - Profile and password self-service APIs, Settings, and technician-account navigation are restricted to active Technicians. Other page-role rules remain unchanged.
-  - `users/tests.py` uses `APIClient(enforce_csrf_checks=True)` to cover authentication, inactive accounts, token rotation, origins, revocation, CSRF enforcement, Technician-only account management, validation, hashed passwords, deactivation, and last-active protection.
+  - All protected EMS APIs, frontend routes, and navigation are restricted to active Technicians. Django deployment administration is separate and requires Django staff/superuser privileges.
+  - `users/tests.py` uses `APIClient(enforce_csrf_checks=True)` for authentication, inactive accounts, token rotation, origins, and revocation coverage.
+  - `users/tests.py` also covers Technician-only account management, validation, hashed passwords, deactivation, restoration, and last-active protection.
 
 ## 7. Permissions
 
 - Every view keeps authentication on. A public view must set `permission_classes = [AllowAny]` and explain why in a comment.
 - `users.User.role` stores the approved application role. Do not use Django Groups or role labels as a substitute for endpoint checks. Django admin staff/superuser flags remain separate from application roles.
-- Inventory CRUD and lookup views use `users.permissions.InventoryRolePermissions`. All three roles can read inventory; only Technicians and Administrators can create, change, or delete inventory. Unsupported roles and methods are denied. Add role-specific checks to future endpoints according to [database.md section 5](database.md#5-permissions-scope).
-- Do not use plain `DjangoModelPermissions` for these role checks. Its default read behavior would not enforce the Faculty-only-inventory boundary.
+- `TechnicianOnlyEMSAccessMiddleware` restricts all protected application APIs to active Technicians. App-specific permission classes remain in place as defense in depth and enforce operation-specific rules. Add checks to future endpoints according to [database.md section 5](database.md#5-permissions-scope).
+- Do not use plain `DjangoModelPermissions` for these role checks; use the app's established permission classes and preserve the global active-Technician boundary.
 - Actions that are not CRUD use dedicated custom permission classes or checks for their business operation, such as returning a loan.
-- Record exports use `users.permissions.StaffRolePermissions` (active Technicians and Administrators only).
+- Record exports use the existing export permission classes and are also restricted by the global active-Technician boundary.
 
 ## 8. Testing
 
@@ -522,7 +543,7 @@ Each endpoint needs tests for:
        Loan.objects.create(...)
    ```
 
-8. For checkout, return, maintenance, retirement, and reactivation: concurrent requests cannot both succeed, as `database.md` section 6 requires. Use `@pytest.mark.django_db(transaction=True)` and run two requests in separate threads, each with its own connection, then check that exactly one succeeded.
+8. For checkout, return, maintenance, retirement, reactivation, archive, and restore: concurrent state changes must use row locks and transactions as `database.md` section 6 requires. Use `@pytest.mark.django_db(transaction=True)` for concurrency regressions that need independent requests and connections.
 
 ## 9. Pending decisions
 
@@ -530,12 +551,10 @@ Each endpoint needs tests for:
 | --- | --- | --- |
 | Remaining `SystemUser` fields | `role` is implemented directly on `users.User`. Decide the mapping of `name`/`unb_id` and remaining fields to `users.User` or a profile with a one-to-one link. Either way, SystemUser is implemented on `users.User` and foreign keys use `settings.AUTH_USER_MODEL` | Permissions, user management |
 | `TIME_ZONE` | Currently `UTC`. `America/Moncton` matches the Shop. Under UTC the date rolls over at 8 p.m. local time in AST and 9 p.m. in ADT, so loans may show as overdue a day early. Loan and analytics date cutoffs use `timezone.localdate()` and therefore follow the configured value. | Loan due-date behavior |
-| User soft deletion vs `is_active` | Keep both flags and set `is_active = False` whenever `is_deleted = True` (current guidance), or use `is_active` as the users' only soft-delete flag and update `database.md` | User management, login |
-| Restoring a child of a soft-deleted parent | Reject the restore until the parent is restored (current guidance), or restore the parent automatically | Restore endpoints |
 | Service error handling | Views convert `BusinessRuleError` per view (current guidance), or a custom DRF exception handler in shared settings | Every service-backed endpoint |
 | Pagination | The asset list sets `PageNumberPagination` (20 per page) on its view. Open: make it the global DRF default, or keep it per view | All list endpoints |
 | Filtering and search | Manual query parameters (proposed), or add `django-filter` | List endpoints |
-| UI design fields not in the schema | Overall borrower eligibility and terms, maintenance notes, who may archive, changing an asset's category or type, and the asset archived view and status filter. Damage incident history and damage-based warnings are implemented separately; overall eligibility awaits Loan integration. See [UI-Design.md §7](UI-Design.md#7-where-the-design-differs-from-the-data-model) | Asset, borrower, loan, and maintenance features |
+| UI design fields not in the schema | Maintenance notes and changing an asset's category or type. Damage incident history, damage-based warnings, overall borrower eligibility, and the asset archived view and status filter are implemented. See [UI-Design.md §7](UI-Design.md#7-where-the-design-differs-from-the-data-model) | Asset, borrower, and maintenance features |
 | Resource names | `assets/` (matches `database.md`) vs `equipment/` (Architecture.md examples) | URLs, frontend routes. Once decided, also update the examples in `docs/README.md` ("Adding an Endpoint", "Trying a Protected Endpoint") and the comment in `inventory/urls.py` |
 
 Update this guide when a decision is made or when the first feature establishes a pattern, and link to that feature's code as the reference example.
@@ -554,8 +573,8 @@ response shapes. The page uses `/api/analytics/availability-summary/` to avoid
 changing the existing availability contract. Named-borrower APIs can return
 identities; the page and its multi-report export return aggregate counts only.
 
-Analytics is read-only and available to active Technicians, Faculty, and
-Administrators using Django session authentication. Inventory owns
+Analytics is read-only and available to active Technicians using Django session
+authentication. Inventory owns
 `GET /api/analytics/availability-summary/`; lending owns `GET /api/analytics/options/`
 and `GET /api/analytics/lending/`. Lending also owns the read-only multi-report
 workbook endpoint `GET /api/analytics/exports/`.
@@ -602,8 +621,9 @@ does not mutate records, and returns `Cache-Control: no-store`.
 ## Record exports
 
 `GET /api/assets/export/` and `GET /api/loans/export/` download one-sheet `.xlsx`
-workbooks for the Import & Export page. Both use `users.permissions.StaffRolePermissions`:
-only active Technicians and Administrators may download them. Both build the file with
+workbooks for the Import & Export page. Both use the existing export permission
+class and are restricted to active Technicians by the global EMS access policy.
+Both build the file with
 `equipmanager.excel.excel_response()`, which writes text that starts with `=`, `+`, `-`,
 or `@` as literal text, and both return `Cache-Control: no-store`. Neither accepts filters.
 
@@ -645,8 +665,9 @@ rejected rows.
   acquisition date. Existing
   assets in the group, of any status and archived ones included, are counted; only the
   last rows beyond that count are added.
-- An import is one transaction and holds the advisory lock `IMPORT_LOCK_KEY` (80001), so
-  concurrent imports run one at a time.
+- Row-level rejections do not prevent valid rows from being imported. The write phase
+  is atomic and holds the advisory lock `IMPORT_LOCK_KEY` (80001), so a write failure
+  rolls back the import and concurrent imports run one at a time.
 - In Repair and Under maintenance rows are created through `maintenance.services.start_maintenance` (Repair,
   Medium, today) for `repair_technician_id`, which must be an active Technician and is
   required when the import adds such rows.

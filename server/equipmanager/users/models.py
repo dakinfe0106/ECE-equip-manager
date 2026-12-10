@@ -35,3 +35,20 @@ class LoginFailureWindow(models.Model):
 
     class Meta:
         indexes = (models.Index(fields=('updated_at',), name='users_login_window_updated'),)
+
+
+class TechnicianSetupState(models.Model):
+    """Persistent one-time technician initialization state."""
+
+    id = models.PositiveSmallIntegerField(
+        primary_key=True, default=1, editable=False
+    )
+    initialized = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = (
+            models.CheckConstraint(
+                condition=models.Q(id=1),
+                name='users_technician_setup_singleton',
+            ),
+        )
