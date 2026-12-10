@@ -7,7 +7,13 @@ import { AssetLookupError, type AssetRecord } from '../features/assets/api'
 import AssetDetails from '../features/assets/components/AssetDetails'
 import * as maintenanceApi from '../features/maintenance/api'
 import { technicianAuth, withAuth } from './authTestUtils'
+import { MemoryRouter } from 'react-router'
+import type { ReactNode } from 'react'
 import type { AuthState } from '../features/auth/AuthContext'
+
+const withRouterAuth = (...args: Parameters<typeof withAuth>): ReactNode => (
+  <MemoryRouter>{withAuth(...args)}</MemoryRouter>
+)
 
 function makeAsset(overrides: Partial<AssetRecord> = {}): AssetRecord {
   return {
@@ -36,7 +42,7 @@ function renderDetails(asset: AssetRecord, auth: AuthState = technicianAuth) {
   const onAssetUpdated = vi.fn()
   const user = userEvent.setup()
   render(
-    withAuth(
+    withRouterAuth(
       <AssetDetails asset={asset} onAssetUpdated={onAssetUpdated} onClose={vi.fn()} />,
       auth,
     ),

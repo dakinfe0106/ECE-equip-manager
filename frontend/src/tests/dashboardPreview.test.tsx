@@ -96,7 +96,7 @@ describe('Dashboard inventory', () => {
     await availability(425)
 
     for (const [label, count, path] of [
-      ['Total Assets', 425, '/assets'],
+      ['Total Assets', 425, '/assets?exclude_retired=true'],
       ['Available Assets', 310, '/assets?status=Available'],
       ['Assets On Loan', 75, '/loans?status=on_loan'],
       ['Under Maintenance', 40, '/maintenance?status=in_progress'],

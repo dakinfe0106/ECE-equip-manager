@@ -76,12 +76,12 @@ afterEach(() => {
 })
 
 it.each([
-  ['Total Assets', 'title', 'assets', null, 'All inventory meter', 'Status', ''],
-  ['Available Assets', 'count', 'assets', 'Available', 'Available meter', 'Status', 'Available'],
-  ['Assets On Loan', 'icon', 'loans', 'on_loan', 'Open meter', 'Loan state', 'on_loan'],
-  ['Overdue Loans', 'surface', 'loans', 'overdue', 'Overdue meter', 'Loan state', 'overdue'],
-  ['Under Maintenance', 'details text', 'maintenance-records', 'in_progress', 'Open repair meter', 'Status', 'in_progress'],
-] as const)('opens %s from its %s with the status in its first list request and filter control', async (card, target, resource, status, row, control, value) => {
+  ['Total Assets', 'title', 'assets', null, 'All inventory meter', 'Exclude retired assets', '', true],
+  ['Available Assets', 'count', 'assets', 'Available', 'Available meter', 'Status', 'Available', false],
+  ['Assets On Loan', 'icon', 'loans', 'on_loan', 'Open meter', 'Loan state', 'on_loan', false],
+  ['Overdue Loans', 'surface', 'loans', 'overdue', 'Overdue meter', 'Loan state', 'overdue', false],
+  ['Under Maintenance', 'details text', 'maintenance-records', 'in_progress', 'Open repair meter', 'Status', 'in_progress', false],
+] as const)('opens %s from its %s with the expected filters in its first list request and controls', async (card, target, resource, status, row, control, value, excludeRetired) => {
   const requests = mockApi()
   const user = userEvent.setup()
   renderApp()
@@ -99,9 +99,15 @@ it.each([
   const before = requests(resource).length
   await user.click(element)
   await within(await screen.findByRole('table')).findByText(row, { exact: false })
-  expect(requests(resource)[before]?.searchParams.get('status')).toBe(status)
+  const request = requests(resource)[before]
+  expect(request?.searchParams.get('status')).toBe(status)
+  expect(request?.searchParams.get('exclude_retired')).toBe(excludeRetired ? 'true' : null)
   if (resource !== 'maintenance-records') await user.click(await screen.findByRole('button', { name: /filters/i }))
-  expect((screen.getByRole('combobox', { name: control }) as HTMLSelectElement).value).toBe(value)
+  if (control === 'Exclude retired assets') {
+    expect((screen.getByRole('checkbox', { name: control }) as HTMLInputElement).checked).toBe(true)
+  } else {
+    expect((screen.getByRole('combobox', { name: control }) as HTMLSelectElement).value).toBe(value)
+  }
 })
 
 it('restores Lending status from history and on reload while preserving borrower and search', async () => {

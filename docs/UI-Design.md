@@ -128,18 +128,20 @@ The category and equipment-type source components are retained but no longer rou
 - **Create:** a modal titled with the action (for example "Add Asset"), with a two-column form. Required fields end with `*`. The footer has **Cancel** and a primary button named for the action ("Save Asset", "Confirm Checkout").
 - **Details:** a modal with status badges at the top and editable fields below. Fields the user cannot edit are shown as disabled inputs labelled "· Read only" or "· System controlled". **Save Changes** is enabled only after something changes. Closing with unsaved changes asks for confirmation. After saving, show an inline success message.
 - **Workflow actions** (Checkout, Start Maintenance, Process Return, Complete Maintenance, Archive) sit in the detail modal footer and are disabled when the record's status does not allow them. The backend still enforces the rules.
+- **Maintenance retirement:** choosing **Retire Asset** during completion opens an inline confirmation in the maintenance dialog; it does not use a browser confirmation.
+- **Asset Details workflows:** for Technicians and Administrators, **Check Out Asset** and **Start Maintenance** open the Lending checkout form and the New Maintenance form with the asset already selected; both are enabled only for Available assets, and the asset reloads after either succeeds. **View Lending History** opens `/loans` searched by the Asset ID; the maintenance history is listed in the modal. **Archive Asset** stays disabled until archiving is built.
 - **Retire and reactivate:** Asset Details shows **Retire Asset** for Technicians and Administrators, enabled only for Available assets, or **Reactivate Asset** for Retired assets. Each asks for confirmation inline, then shows a success or error message.
 - **Destructive actions:** a `danger` button opens a `ConfirmModal` that says what happens and that the record can be restored and its history is kept.
 - **Errors:** show a block titled "Unable to …" with the message from the API (see [Frontend-Standards.md §3](Frontend-Standards.md#3-calling-the-api)).
 - **Header:** `components/layout/Header.tsx` is shared by all signed-in routes. It shows the current route name, the backend `role_label`, and the first two letters of the user's display name (falling back to username), uppercased with whitespace ignored. Both header and sidebar use this rule (for example, Admin User becomes AD). The header stays visible while the page body scrolls. On narrow screens the breadcrumb brand and notification placeholder are hidden to keep the page name and role readable.
 - **Notifications:** the approved header includes a disabled bell labelled "Notifications (coming soon)". Notification behavior is not designed yet; there is no unread indicator or notification API integration.
-- **Dashboard inventory:** Four summary cards and the availability chart use active inventory totals from `/api/dashboard/`. Available, On Loan, and Maintenance reconcile to the active total. The dashboard refreshes on entry, offers Retry after a failed inventory request, and shows an empty chart state for zero assets.
+- **Dashboard inventory:** Four summary cards and the availability chart use active inventory totals from `/api/dashboard/`. Available, On Loan, and Maintenance reconcile to the active total. The Total Assets card opens Assets with Retired excluded; archived assets are always excluded from the list. The Assets filter panel lets users toggle the retired exclusion. The dashboard refreshes on entry, offers Retry after a failed inventory request, and shows an empty chart state for zero assets.
 - **Lending previews:** Technicians and Administrators see the overdue loan count, up to four active returns due today through seven days from today, and the four most recent loan records. Lending loading and unavailable states are independent of inventory.
 - **Summary card navigation:** The entire surface of each card with an authorized destination is a single link. Linked cards show hover and keyboard focus feedback and open with Enter. Cards without an authorized destination are static.
 
 | Dashboard card | Destination |
 | --- | --- |
-| Total Assets | `/assets` |
+| Total Assets | `/assets?exclude_retired=true` |
 | Available Assets | `/assets?status=Available` |
 | Assets On Loan | `/loans?status=on_loan` |
 | Overdue Loans | `/loans?status=overdue` |
@@ -183,7 +185,7 @@ Until the team decides, build what database.md supports and leave the extra desi
 | No Categories or Equipment Types pages; they are created inline from the asset form | Category and type names must be managed, archived, and restored | Create categories and types inline from the Add Asset modal ("+ Create New Category" and "+ Create New Equipment Type"). Demo frontend routes remain removed; source components and APIs are retained. The final management, archive, and restore screens remain pending. |
 | Category and equipment type can be changed on an existing asset | The asset edit API accepts `name`, `serial_number`, and `acquisition_date` only | Show category and type read-only in the details modal |
 | Asset search matches ID or name | The API's `search` matches the Asset ID or name | Decided: search by ID or name |
-| Assets page has View by (category, type), a Filters popover (category, type, status), and Include Archived | The asset list filters by category and equipment type, not status, and returns active assets only | View by groups assets in the frontend. Filters has category and equipment type only. Show Include Archived disabled |
+| Assets page has View by (category, type), a Filters popover (category, type, status), and Include Archived | The asset list filters by category, equipment type and status, and returns active assets only | View by groups assets in the frontend. Filters has category, equipment type and status. Show Include Archived disabled |
 
 
 ### Analytics page

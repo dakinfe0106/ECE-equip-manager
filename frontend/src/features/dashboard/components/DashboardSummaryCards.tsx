@@ -9,7 +9,7 @@ interface DashboardSummaryCardsProps {
 }
 
 const cards = [
-  { key: 'total_assets', label: 'Total Assets', path: '/assets', tone: 'bg-primary-soft text-primary', icon: 'M7 3h10v18H7z M10 7h4 M10 11h4' },
+  { key: 'total_assets', label: 'Total Assets', path: '/assets?exclude_retired=true', tone: 'bg-primary-soft text-primary', icon: 'M7 3h10v18H7z M10 7h4 M10 11h4' },
   { key: 'available_assets', label: 'Available Assets', path: '/assets', status: 'Available', tone: 'bg-success-soft text-success', icon: 'M7 3h10v18H7z M10 7h4 M10 11h4' },
   { key: 'on_loan_assets', label: 'Assets On Loan', path: '/loans', status: 'on_loan', tone: 'bg-violet-soft text-violet', icon: 'M3 8h18l-4-5H7z M5 12v9 M19 12v9 M2 21h20' },
   { key: 'under_maintenance_assets', label: 'Under Maintenance', path: '/maintenance', status: 'in_progress', tone: 'bg-warning-soft text-warning', icon: 'm14.5 6.5-2 2 3 3 2-2a4 4 0 0 1-5 5L7 20l-3-3 5.5-5.5a4 4 0 0 1 5-5Z' },
@@ -36,7 +36,7 @@ export default function DashboardSummaryCards({ summary, canViewMaintenance = fa
   return (
     <section aria-label="Equipment summary" className={`grid gap-[15px] ${showLendingPreview ? 'grid-cols-5 max-[1250px]:grid-cols-3' : 'grid-cols-4'} max-[1050px]:grid-cols-2 max-[620px]:grid-cols-1`}>
       {cards.map((card) => {
-        const canNavigate = card.path === '/assets'
+        const canNavigate = card.path.startsWith('/assets')
           || (card.path === '/loans' && showLendingPreview)
           || (card.path === '/maintenance' && canViewMaintenance)
         const destination = 'status' in card ? `${card.path}?status=${card.status}` : card.path

@@ -71,6 +71,7 @@ export interface AssetFilters {
   categoryId?: number | null
   equipmentTypeId?: number | null
   status?: AssetStatus
+  excludeRetired?: boolean
 }
 
 export class AssetLookupError extends Error {
@@ -233,7 +234,20 @@ export async function fetchAssets(
   if (filters.status) {
     params.set('status', filters.status)
   }
+  if (filters.excludeRetired) {
+    params.set('exclude_retired', 'true')
+  }
   const response = await sessionFetch(`${apiBaseUrl}/assets/?${params}`, {
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    throw await responseError(response, 'Asset lookup')
+  }
+  return response.json()
+}
+
+export async function fetchAsset(assetId: number): Promise<AssetRecord> {
+  const response = await sessionFetch(`${apiBaseUrl}/assets/${assetId}/`, {
     credentials: 'include',
   })
   if (!response.ok) {

@@ -6,9 +6,11 @@ import {
   type FormEvent,
   type MouseEvent,
 } from 'react'
+import { Link } from 'react-router'
 
 import {
   AssetLookupError,
+  fetchAsset,
   reactivateAsset,
   retireAsset,
   updateAsset,
@@ -18,7 +20,9 @@ import {
 
 import { hasPermission } from '../../auth/api'
 import { useAuth } from '../../auth/useAuth'
+import CheckoutModal from '../../lending/components/CheckoutModal'
 import MaintenanceHistory from '../../maintenance/components/MaintenanceHistory'
+import MaintenanceRecordDialog from '../../maintenance/components/MaintenanceRecordDialog'
 
 interface AssetDetailsProps {
   asset: AssetRecord
@@ -74,6 +78,16 @@ export default function AssetDetails({
     user,
     'maintenance.view_maintenancerecord',
   )
+  // Lending is staff-only, like the Borrowers page.
+  const canUseLending = hasPermission(user, 'lending.view_borrower')
+  const canStartMaintenance = hasPermission(
+    user,
+    'maintenance.add_maintenancerecord',
+  )
+  const isAvailable = asset.status === 'Available'
+  const [openForm, setOpenForm] = useState<'checkout' | 'maintenance' | null>(null)
+  // Bumped after a workflow so the maintenance history below reloads.
+  const [historyVersion, setHistoryVersion] = useState(0)
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   const [isEditing, setIsEditing] = useState(canEdit)
@@ -295,6 +309,25 @@ export default function AssetDetails({
     </button>
   )
 
+
+  const openWorkflow = (form: 'checkout' | 'maintenance') => {
+    setStatusMessage('')
+    setErrorMessage('')
+    setOpenForm(form)
+  }
+
+  // Checkout and maintenance change the asset's status, so reload it from the server.
+  const finishWorkflow = async (message: string) => {
+    setOpenForm(null)
+    setHistoryVersion((version) => version + 1)
+    try {
+      onAssetUpdated(await fetchAsset(asset.asset_id))
+      setStatusMessage(message)
+    } catch {
+      setStatusMessage(`${message} Reload the page to see its new status.`)
+    }
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -304,6 +337,8 @@ export default function AssetDetails({
       onClose={handleDialogClose}
       onCancel={(event) => {
         event.preventDefault()
+        // An open checkout or maintenance form handles Escape itself.
+        if (openForm || event.target !== event.currentTarget) return
         handleAttemptClose()
       }}
       onClick={closeOnBackdropClick}
@@ -710,25 +745,14 @@ export default function AssetDetails({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            disabled
-            title="Lending History feature coming in a future sprint."
-            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-[#f8f9fb] px-3 py-2 text-[11px] font-[650] text-[#8792a2] disabled:cursor-not-allowed"
+        {canUseLending && (
+          <Link
+            to={`/loans?search=${encodeURIComponent(asset.asset_identifier)}`}
+            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-white px-3 py-2 text-[11px] font-[650] text-[#39465a] hover:bg-[#f8f9fb] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px]"
           >
-            View Lending History <span>›</span>
-          </button>
-
-          <button
-            type="button"
-            disabled
-            title="Maintenance History feature coming in a future sprint."
-            className="flex items-center justify-between rounded-[5px] border border-[#dce3ed] bg-[#f8f9fb] px-3 py-2 text-[11px] font-[650] text-[#8792a2] disabled:cursor-not-allowed"
-          >
-            View Maintenance History <span>›</span>
-          </button>
-        </div>
+            View Lending History <span aria-hidden="true">›</span>
+          </Link>
+        )}
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#e8edf3] pt-4">
           <button
@@ -757,24 +781,29 @@ export default function AssetDetails({
                 {lifecycleAction === 'retire' ? 'Retire Asset' : 'Reactivate Asset'}
               </button>
             )}
+            {canUseLending && (
+              <button
+                className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+                type="button"
+                disabled={!isAvailable || isSaving || isChangingStatus}
+                title={isAvailable ? undefined : 'Only Available assets can be checked out.'}
+                onClick={() => openWorkflow('checkout')}
+              >
+                Check Out Asset
+              </button>
+            )}
 
-            <button
-              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
-              type="button"
-              disabled
-              title="Checkout feature coming in a future sprint."
-            >
-              Check Out Asset
-            </button>
-
-            <button
-              className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] disabled:cursor-not-allowed disabled:opacity-50"
-              type="button"
-              disabled
-              title="Maintenance feature coming in a future sprint."
-            >
-              Start Maintenance
-            </button>
+            {canStartMaintenance && (
+              <button
+                className="rounded-[5px] border border-[#dce3ed] bg-white px-4 py-2 text-[12px] font-semibold text-[#59677a] focus-visible:outline-2 focus-visible:outline-[#347ee9] focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+                type="button"
+                disabled={!isAvailable || isSaving || isChangingStatus}
+                title={isAvailable ? undefined : 'Only Available assets can start maintenance.'}
+                onClick={() => openWorkflow('maintenance')}
+              >
+                Start Maintenance
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -784,7 +813,25 @@ export default function AssetDetails({
           {statusMessage}
         </p>
       )}
-      {canViewMaintenance && <MaintenanceHistory assetId={asset.asset_id} />}
+      {canViewMaintenance && (
+        <MaintenanceHistory key={historyVersion} assetId={asset.asset_id} />
+      )}
+      {openForm === 'checkout' && (
+        <CheckoutModal
+          initialAssetId={asset.asset_id}
+          onClose={() => setOpenForm(null)}
+          onSuccess={() => finishWorkflow(`${asset.asset_identifier} was checked out.`)}
+        />
+      )}
+      {openForm === 'maintenance' && (
+        <MaintenanceRecordDialog
+          mode="create"
+          preselectedAsset={asset}
+          preselectedFrom="asset"
+          onClose={() => setOpenForm(null)}
+          onCreated={() => finishWorkflow(`Maintenance started for ${asset.asset_identifier}.`)}
+        />
+      )}
     </dialog>
   )
 }

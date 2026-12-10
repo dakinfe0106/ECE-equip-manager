@@ -309,6 +309,12 @@ class AssetListCreateAPIView(generics.ListCreateAPIView):
             if status_filter not in Asset.Status.values:
                 raise ValidationError({"status": "Select a valid asset status."})
             assets = assets.filter(status=status_filter)
+
+        exclude_retired = self.request.query_params.get("exclude_retired")
+        if exclude_retired not in (None, "true", "false"):
+            raise ValidationError({"exclude_retired": "Must be true or false."})
+        if exclude_retired == "true":
+            assets = assets.exclude(status=Asset.Status.RETIRED)
         return assets
 
     def get_serializer_class(self):
