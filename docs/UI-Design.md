@@ -36,14 +36,17 @@ The sidebar has a **Workspace** group and, for Technicians, a **Technician manag
 | Analytics | `/analytics` | Everyone | Availability, utilization, borrowing, and borrower analytics APIs. |
 | Import & Export | `/import-export` | Technician, Administrator | Annual borrower authorization import from comma-separated `.txt` or `.csv` files with headers `ID,Username,Year`; years must be between 1000 and 9999 and invalid rows are reported without changing the current roster. Equipment spreadsheet import (`.xlsx`) via `assets/import/validate/` and `assets/import/`. Inventory and lending exports are available via `assets/export/` and `loans/export/`. |
 | Settings | `/settings` | Technician | Technician self-profile, password change, and account/security help through `auth/` |
-| Technician Accounts | `/users` | Technician | `users/` (account-management implementation is tracked separately) |
+| Technician Accounts | `/users` | Technician | `users/` (list, create, deactivate) |
 | Forgot password | `/forgot-password` | Everyone | `auth/password/reset/` |
 | Reset password | `/reset-password` | Anyone with a valid email link | `auth/password/reset/confirm/` |
 
 - Roles follow [database.md §5](database.md#5-permissions-scope). The prototype only demos Administrator and Technician; Faculty see view-only pages with no create, edit, or workflow buttons.
 - Borrower search matches name, imported username, or UNB ID. The compact toolbar keeps search and Filters together on desktop. Filters opens a right-aligned popover with Eligibility Status, Standing, and Active Loans; its options remain drafts until Apply Filters is clicked. Applying filters submits them with the current search and returns to page one. Reset clears and applies all filters while retaining the search text and applied search. Closing without applying (close button, outside click, or Escape) discards draft filter changes. The button displays the number of applied filters. The popover remains within the viewport on small screens and is not clipped by the results panel; focus moves into it when opened and returns to the Filters button when dismissed with Escape or its close/apply controls. The backend filters before pagination. Borrower eligibility is explicitly provisional under currently implemented annual-authorization, overdue-loan, and reviewed-damage rules; it does not verify or imply equipment certifications. The prototype's sample eligibility/certification values are synthetic; the implemented borrower details use backend status values and do not display unprovided certification or loan details.
-- Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=Overdue`.
+- Use query parameters for filters so links work, for example a dashboard card linking to `/loans?status=overdue`.
 - **Demo navigation:** `/categories` and `/equipment-types` have been removed from frontend navigation and routing. Their existing source components and backend lookup APIs are retained for future integration and asset forms. `/assets/new` remains the working Add Asset route.
+- **Technician Accounts:** the page is available only to active Technicians. It lists Technician accounts (including inactive accounts), supports search and status filtering, creates Technician accounts, and deactivates other accounts through a confirmation dialog; the signed-in account cannot deactivate itself. Faculty and Administrator permissions on all other pages remain unchanged. The prototype's mixed-role Users & Access table and UNB ID field are not used: account management is Technician-only, and the current user schema has no UNB ID field. The account form requires first name, username, email, and an EMS password with confirmation; last name is optional.
+- **Sidebar:** the desktop sidebar follows the prototype at 248px, with the brand mark, Workspace links, Technician management group, and signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
+
 - **Certification requirements:** The Add Asset form displays the catalog and lets Technicians and Administrators add certification names and assign requirements to the selected or newly created equipment type. Borrower certifications are assigned in the borrower details modal and the Add Borrower form; checkout verification remains pending.
 In-progress pages: Technician Accounts displays “This page is still in progress” until its separately tracked implementation is integrated. Settings, profile, and password operations are enforced by Django as well as frontend route guards.
 Sidebar: The desktop sidebar follows the prototype at 248px, with Workspace links, a Technician management group for Technicians, and the signed-in profile/sign-out footer. Below 760px it retains an accessible 60px icon rail; a slide-in menu remains future work.
@@ -130,8 +133,19 @@ The category and equipment-type source components are retained but no longer rou
 - **Errors:** show a block titled "Unable to …" with the message from the API (see [Frontend-Standards.md §3](Frontend-Standards.md#3-calling-the-api)).
 - **Header:** `components/layout/Header.tsx` is shared by all signed-in routes. It shows the current route name, the backend `role_label`, and the first two letters of the user's display name (falling back to username), uppercased with whitespace ignored. Both header and sidebar use this rule (for example, Admin User becomes AD). The header stays visible while the page body scrolls. On narrow screens the breadcrumb brand and notification placeholder are hidden to keep the page name and role readable.
 - **Notifications:** the approved header includes a disabled bell labelled "Notifications (coming soon)". Notification behavior is not designed yet; there is no unread indicator or notification API integration.
-- **Dashboard demo:** four summary cards and the availability chart use `/api/dashboard/` inventory totals. The retired segment is total minus available, on-loan, and maintenance counts. Missing inventory data shows a loading/unavailable state, not fabricated counts. An all-zero inventory shows an empty chart state.
-- **Lending previews:** the Overdue Loans card, Upcoming returns panel, and Recent lending activity table use explicitly labelled synthetic sample data until dashboard integration is complete. They are visible only to Technicians and Administrators. Sample due dates follow the local calendar so future return examples stay current; they are not operational records. View all opens the live Lending page at `/loans`, and sample rows do not offer record-detail actions.
+- **Dashboard inventory:** Four summary cards and the availability chart use active inventory totals from `/api/dashboard/`. Available, On Loan, and Maintenance reconcile to the active total. The dashboard refreshes on entry, offers Retry after a failed inventory request, and shows an empty chart state for zero assets.
+- **Lending previews:** Technicians and Administrators see the overdue loan count, up to four active returns due today through seven days from today, and the four most recent loan records. Lending loading and unavailable states are independent of inventory.
+- **Summary card navigation:** The entire surface of each card with an authorized destination is a single link. Linked cards show hover and keyboard focus feedback and open with Enter. Cards without an authorized destination are static.
+
+| Dashboard card | Destination |
+| --- | --- |
+| Total Assets | `/assets` |
+| Available Assets | `/assets?status=Available` |
+| Assets On Loan | `/loans?status=on_loan` |
+| Overdue Loans | `/loans?status=overdue` |
+| Under Maintenance | `/maintenance?status=in_progress` |
+
+The destination's status control reflects the URL on entry, refresh, and browser history navigation. Changing or clearing the status updates the URL and resets pagination. Lending's Active filter includes all open loans, including overdue loans, and combines with the borrower-specific filter. The Under Maintenance card counts assets in that inventory status. Its destination shows open maintenance records, so a damaged return can count on the dashboard before its maintenance record is created.
 
 ## 6. Labels and badges
 
