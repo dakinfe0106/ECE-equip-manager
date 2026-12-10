@@ -122,6 +122,11 @@ export default function AssetsPage() {
   const replaceAsset = (updatedAsset: AssetRecord) => {
     list.replaceAsset(updatedAsset)
     all.replaceAsset(updatedAsset)
+    if (view === 'list') {
+      void list.loadAssets(1, appliedSearch, filters)
+    } else {
+      void all.loadAllAssets(appliedSearch, filters)
+    }
   }
 
   return (

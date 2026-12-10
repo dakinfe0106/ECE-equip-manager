@@ -28,7 +28,7 @@ const makeAsset = (id: number): AssetRecord => ({
   equipment_type: drills,
 })
 
-// Behaves like the backend: ordered by asset_id, 20 per page, search matches ID or name.
+// Behaves like the backend: applies search and filters before paging by asset_id.
 const server = setupServer(
   http.get(`${apiBaseUrl}/assets/`, ({ request }) => {
     const params = new URL(request.url).searchParams
@@ -36,11 +36,15 @@ const server = setupServer(
     const page = Number(params.get('page') ?? '1')
     const search = params.get('search')?.toLowerCase() ?? ''
     const categoryId = params.get('category_id')
+    const equipmentTypeId = params.get('equipment_type_id')
+    const status = params.get('status')
     const matches = db
       .filter((asset) =>
         `${asset.asset_identifier} ${asset.name}`.toLowerCase().includes(search),
       )
       .filter((asset) => !categoryId || String(asset.equipment_type.category.category_id) === categoryId)
+      .filter((asset) => !equipmentTypeId || String(asset.equipment_type.type_id) === equipmentTypeId)
+      .filter((asset) => !status || asset.status === status)
       .sort((a, b) => a.asset_id - b.asset_id)
     return HttpResponse.json({
       count: matches.length,
@@ -49,12 +53,30 @@ const server = setupServer(
       results: matches.slice((page - 1) * 20, page * 20),
     })
   }),
+  http.patch(`${apiBaseUrl}/assets/:assetId/`, async ({ params, request }) => {
+    const asset = db.find((candidate) => candidate.asset_id === Number(params.assetId))
+    if (!asset) return HttpResponse.json({ detail: 'Asset not found.' }, { status: 404 })
+    const changes = (await request.json()) as Partial<
+      Pick<AssetRecord, 'name' | 'serial_number' | 'acquisition_date'>
+    >
+    Object.assign(asset, changes)
+    return HttpResponse.json(asset)
+  }),
+  http.post(`${apiBaseUrl}/assets/:assetId/retire/`, ({ params }) => {
+    const asset = db.find((candidate) => candidate.asset_id === Number(params.assetId))
+    if (!asset) return HttpResponse.json({ detail: 'Asset not found.' }, { status: 404 })
+    asset.status = 'Retired'
+    return HttpResponse.json(asset)
+  }),
   http.post(`${apiBaseUrl}/assets/`, async ({ request }) => {
     const body = (await request.json()) as { name: string }
     const created = { ...makeAsset(db.length + 1), ...body, asset_identifier: nextGeneratedId }
     db.push(created)
     return HttpResponse.json(created, { status: 201 })
   }),
+  http.get(`${apiBaseUrl}/maintenance-records/`, () =>
+    HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+  ),
   http.get(`${apiBaseUrl}/categories/`, () => HttpResponse.json([tools])),
   http.get(`${apiBaseUrl}/equipment-types/`, () =>
     HttpResponse.json([{ ...drills, category_id: 1 }]),
@@ -78,6 +100,13 @@ async function addAsset(user: ReturnType<typeof userEvent.setup>, identifier: st
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open')
+    this.dispatchEvent(new Event('close'))
+  }
   db = Array.from({ length: 25 }, (_, index) => makeAsset(index + 1))
   requested = []
 })
@@ -264,5 +293,47 @@ describe('Assets page status filter', () => {
       ['Under_Maintenance', 'Under Maintenance'],
       ['Retired', 'Retired'],
     ])
+  })
+})
+
+describe('Assets page refreshes updated records against the active query', () => {
+  it('removes a retired asset from Available results', async () => {
+    const user = userEvent.setup()
+    db = [makeAsset(1)]
+    renderAssetsPage()
+    await screen.findByText('Page 1 of 1')
+
+    await user.click(screen.getByRole('button', { name: /Filters/ }))
+    await user.selectOptions(screen.getByLabelText('Status'), 'Available')
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+    await waitFor(() => expect(requested.at(-1)?.get('status')).toBe('Available'))
+
+    await user.click(screen.getByRole('button', { name: 'View details for asset A-001' }))
+    await user.click(screen.getByRole('button', { name: 'Retire Asset' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm retire' }))
+
+    expect(await screen.findByText('No assets match the current search and filters.')).toBeTruthy()
+    expect(db[0].status).toBe('Retired')
+    expect(requested.at(-1)?.get('status')).toBe('Available')
+    expect(screen.queryByRole('button', { name: 'View details for asset A-001' })).toBeNull()
+  })
+
+  it('removes a renamed asset from search results matching its old name', async () => {
+    const user = userEvent.setup()
+    db = [makeAsset(1)]
+    renderAssetsPage()
+    await screen.findByText('Page 1 of 1')
+    await user.type(screen.getByRole('searchbox'), 'Asset 1{Enter}')
+    await screen.findByText('Showing 1–1 of 1 assets')
+
+    await user.click(screen.getByRole('button', { name: 'View details for asset A-001' }))
+    await user.clear(screen.getByLabelText(/Asset Name/i))
+    await user.type(screen.getByLabelText(/Asset Name/i), 'Renamed asset')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    expect(await screen.findByText('No assets match the current search and filters.')).toBeTruthy()
+    expect(db[0].name).toBe('Renamed asset')
+    expect(requested.at(-1)?.get('search')).toBe('Asset 1')
+    expect(screen.queryByRole('button', { name: 'View details for asset A-001' })).toBeNull()
   })
 })
