@@ -39,7 +39,7 @@ describe('Application routes', () => {
     expect(html).not.toContain('Page not found')
   })
 
-  it('denies a view-only role access to asset creation', () => {
+  it('denies a non-Technician role access to asset creation', () => {
     const facultyAuth = {
       ...technicianAuth,
       user: {
@@ -73,7 +73,7 @@ describe('Technician account route', () => {
     expect(html).not.toContain('Page not found')
   })
 
-  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access without changing their other roles', (role) => {
+  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access to Technician account management', (role) => {
     const otherRoleAuth = {
       ...technicianAuth,
       user: { ...technicianAuth.user!, role, role_label: role === 'FACULTY' ? 'Faculty' : 'Administrator' },

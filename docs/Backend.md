@@ -24,6 +24,10 @@ If this guide conflicts with `database.md` or `Architecture.md`, raise the confl
 - DRF defaults are `SessionAuthentication` and `IsAuthenticated`. Inventory endpoints enforce the role policy in [database.md section 5](database.md#5-permissions-scope). The paginated asset list supports case-insensitive search across Asset ID and name, plus combined category and equipment-type filters.
 - Analytics endpoints are read-only and require an authenticated session. The report endpoints live with the owning data: inventory owns availability; lending owns utilization and borrowing activity. They return JSON by default and generate `.xlsx` files on the server with the pinned `openpyxl` dependency when `export=xlsx` is requested.
 - `/api/health/` is a plain Django view, so DRF authentication does not apply to it.
+
+Only active Technician accounts can sign in to the EMS or access protected application APIs. `TechnicianOnlyEMSAccessMiddleware` enforces this after session authentication; frontend route guards are additional UX protection, not the security boundary. Faculty and Administrator application roles are denied EMS access. Django admin and deployment operations remain separate and require Django staff/superuser privileges.
+
+App-specific permission descriptions below are subordinate to this global gate. Existing role permission classes remain defense in depth and cannot grant a non-Technician access to an EMS API.
 - The `users` app provides CSRF, login, logout, current-user, Technician profile/password, and Technician-account management endpoints for application-managed sessions (see [section 6](#6-authentication-endpoints)). Technician account creation, deactivation, and restoration are restricted to active Technicians; these operations preserve the existing account and its history, and deactivation protects the last active Technician.
 
 ## 2. App layout
@@ -85,8 +89,9 @@ YYYY-MM-DD. Return date and condition are null for open loans; returned
 conditions are `Intact` or `Damaged`.
 
 
-The endpoint permits authenticated active Technicians and Administrators through
-`LoanReadPermissions`; Faculty and unsupported roles are denied. Checkout and active-loan date changes use the same role checks.
+The endpoint's app-level permission class permits authenticated active
+Technicians; non-Technician access is also rejected by the global EMS access
+middleware. Checkout and active-loan date changes retain their app-level checks.
 
 Supported query parameters (combined with AND):
 
@@ -158,16 +163,17 @@ column, so assignments stay until removed.
 
 ### Issue #122: certification catalog
 
-`GET /api/certifications/` lists certification IDs and names to authenticated
-application roles. `POST /api/certifications/` is limited to Technicians and
-Administrators and accepts `{ "name": "WHMIS" }`. Names are trimmed, required,
-and unique ignoring case; duplicate names return 400, including when concurrent
-requests race.
+`GET /api/certifications/` lists certification IDs and names to active
+Technicians. `POST /api/certifications/` accepts `{ "name": "WHMIS" }` from an
+active Technician. Names are trimmed, required, and unique ignoring case;
+duplicate names return 400, including when concurrent requests race.
 
 The Assets form displays the catalog and lets Technicians add certification
 names. Equipment-type requirements are described in the Issue #107 section
-below; borrower assignments are described under `lending`, and expiry and
-checkout enforcement are not implemented.
+below; borrower assignments are described under `lending`. Checkout verifies
+the selected asset's equipment-type requirements against the borrower's
+assigned certifications on both frontend and backend. Expiry rules are not
+implemented.
 
 ### Issue #107: equipment-type certification requirements
 
@@ -176,11 +182,12 @@ checkout enforcement are not implemented.
 `GET /api/equipment-types/<type_id>/certifications/` returns the equipment-type
 representation, and `PUT` replaces its requirement set with
 `{ "certification_ids": [1, 2] }`. An empty list clears all requirements.
-Duplicate IDs or unknown certifications return 400. Only Technicians and
-Administrators can change requirements; authenticated Faculty can read them.
+Duplicate IDs or unknown certifications return 400. Active Technicians can
+change requirements; the global EMS access policy limits reads to active
+Technicians as well.
 
-The Assets form lets Technicians and Administrators manage requirements for a
-selected or newly created equipment type. Requirement links use the
+The Assets form lets Technicians manage requirements for a selected or newly
+created equipment type. Requirement links use the
 `TypeCertification` composite primary key. This work builds on the catalog in
 Issue #122; borrower assignments are described under `lending`, and expiry and
 checkout enforcement are not implemented.
@@ -230,10 +237,8 @@ and saves only `expected_return_date`. The view maps a missing loan to 404 and
 `LoanExtensionRuleError` to 400. Other loan fields and related asset/borrower
 records remain unchanged; no schema change or migration is needed.
 
-Only authenticated active Technicians and Administrators may PATCH, using the
-existing loan role permission. Faculty, unsupported roles, inactive users, and
-anonymous users are denied. Session writes retain CSRF protection. PUT is not
-supported. Success returns 200 with the same twelve fields as `LoanListSerializer`
+Only active Technicians may PATCH. Session writes retain CSRF protection. PUT
+is not supported. Success returns 200 with the same twelve fields as `LoanListSerializer`
 and status calculated using `timezone.localdate()`. Existing GET results and
 filters immediately reflect the updated expected return date.
 
@@ -241,8 +246,7 @@ filters immediately reflect the updated expected return date.
 
 `POST /api/loans/<loan_id>/return/` accepts
 `actual_return_date` (YYYY-MM-DD) and `return_condition`
-(`Intact` or `Damaged`). Only authenticated active
-Technicians and Administrators can process returns.
+(`Intact` or `Damaged`). Only active Technicians can process returns.
 
 Missing loans return 404. Invalid input, duplicate returns,
 and return dates before checkout return 400.
@@ -451,8 +455,8 @@ Loans and maintenance records are history. They have no `DELETE` endpoint.
 
 Asset archive and restore are implemented as `POST /api/assets/<asset_id>/archive/`
 and `POST /api/assets/<asset_id>/restore/`, not as physical deletion or the generic
-proposed `DELETE` shape. Technicians and Administrators may archive an Available
-or Retired asset only when it has no open loan or maintenance record. Both actions
+proposed `DELETE` shape. Active Technicians may archive an Available or Retired
+asset only when it has no open loan or maintenance record. Both actions
 use a transaction and lock the asset row. Archive changes only `is_deleted`;
 restore clears that flag only, preserves the prior operational status, and rejects
 the request until the equipment type and category are active. The normal asset
@@ -489,7 +493,7 @@ Notes for the implementation:
 - Technician account creation uses Django's `create_user()` password hashing and the configured Django password validators. The management API never accepts a role or Django staff/superuser flags from the client; it always assigns the Technician role. Username duplicates are checked case-insensitively.
 - Account deactivation sets `is_active = False`; it does not delete the user or related lending/maintenance history. A transaction locks the active Technician rows before enforcing the last-active-Technician rule. A Technician cannot deactivate their own account. The management list includes inactive Technician accounts.
 - Account restoration sets `is_active = True` on the existing Technician account. It does not create a duplicate or change the account's credentials or related history; repeating the operation leaves the account active.
-- Run `python manage.py create_initial_technician` once during deployment to create the first EMS Technician. It prompts interactively for the username, name, email, and password; credentials must not be supplied as command-line arguments. It refuses to run while an active Technician already exists. Keep server-shell access restricted; emergency recovery must be performed by an authorized deployment operator after confirming there is no active Technician account.
+- Run `python manage.py create_initial_technician` once during deployment to create the first EMS Technician. It prompts interactively for the username, name, email, and password; credentials must not be supplied as command-line arguments. It refuses to run if any Technician account already exists, active or inactive, or if initialization was previously completed. The persistent TechnicianSetupState record and transactional row locking prevent repeated and concurrent initialization. Keep server-shell access restricted; to recover access when a Technician account is inactive, an authorized deployment operator must restore that existing account through the controlled deployment administration process rather than creating a duplicate bootstrap account.
 - Sessions expire after 30 minutes of inactivity. `SESSION_SAVE_EVERY_REQUEST` refreshes the inactivity deadline on each request. Password-reset links expire after one hour and become invalid immediately after use.
 - Configure `FRONTEND_BASE_URL` and SMTP `EMAIL_*` variables in the local or deployment environment to deliver reset links. Never use the console email backend outside isolated tests because it prints bearer reset links.
 
@@ -504,7 +508,7 @@ Notes for the implementation:
   - Frontend requests use `credentials: 'include'` and send the `X-CSRFToken` header on `POST`, `PATCH`, and `DELETE`.
   - Login/logout obtain a CSRF token immediately before submission. Login fetches a refreshed token after Django rotates it. Existing asset writes use the current CSRF cookie.
   - `AuthProvider` checks `/auth/me/` at startup. A business request with `403` triggers a background session recheck without replaying the operation. A valid session retains the page's permission/CSRF error; an anonymous session returns to login.
-  - Profile and password self-service APIs, Settings, and technician-account navigation are restricted to active Technicians. Other page-role rules remain unchanged.
+  - All protected EMS APIs, frontend routes, and navigation are restricted to active Technicians. Django deployment administration is separate and requires Django staff/superuser privileges.
   - `users/tests.py` uses `APIClient(enforce_csrf_checks=True)` for authentication, inactive accounts, token rotation, origins, and revocation coverage.
   - `users/tests.py` also covers Technician-only account management, validation, hashed passwords, deactivation, restoration, and last-active protection.
 
@@ -512,10 +516,10 @@ Notes for the implementation:
 
 - Every view keeps authentication on. A public view must set `permission_classes = [AllowAny]` and explain why in a comment.
 - `users.User.role` stores the approved application role. Do not use Django Groups or role labels as a substitute for endpoint checks. Django admin staff/superuser flags remain separate from application roles.
-- Inventory CRUD and lookup views use `users.permissions.InventoryRolePermissions`. All three roles can read inventory; only Technicians and Administrators can create, change, or delete inventory. Unsupported roles and methods are denied. Add role-specific checks to future endpoints according to [database.md section 5](database.md#5-permissions-scope).
-- Do not use plain `DjangoModelPermissions` for these role checks. Its default read behavior would not enforce the Faculty-only-inventory boundary.
+- `TechnicianOnlyEMSAccessMiddleware` restricts all protected application APIs to active Technicians. App-specific permission classes remain in place as defense in depth and enforce operation-specific rules. Add checks to future endpoints according to [database.md section 5](database.md#5-permissions-scope).
+- Do not use plain `DjangoModelPermissions` for these role checks; use the app's established permission classes and preserve the global active-Technician boundary.
 - Actions that are not CRUD use dedicated custom permission classes or checks for their business operation, such as returning a loan.
-- Record exports use `users.permissions.StaffRolePermissions` (active Technicians and Administrators only).
+- Record exports use the existing export permission classes and are also restricted by the global active-Technician boundary.
 
 ## 8. Testing
 
@@ -569,8 +573,8 @@ response shapes. The page uses `/api/analytics/availability-summary/` to avoid
 changing the existing availability contract. Named-borrower APIs can return
 identities; the page and its multi-report export return aggregate counts only.
 
-Analytics is read-only and available to active Technicians, Faculty, and
-Administrators using Django session authentication. Inventory owns
+Analytics is read-only and available to active Technicians using Django session
+authentication. Inventory owns
 `GET /api/analytics/availability-summary/`; lending owns `GET /api/analytics/options/`
 and `GET /api/analytics/lending/`. Lending also owns the read-only multi-report
 workbook endpoint `GET /api/analytics/exports/`.
@@ -617,8 +621,9 @@ does not mutate records, and returns `Cache-Control: no-store`.
 ## Record exports
 
 `GET /api/assets/export/` and `GET /api/loans/export/` download one-sheet `.xlsx`
-workbooks for the Import & Export page. Both use `users.permissions.StaffRolePermissions`:
-only active Technicians and Administrators may download them. Both build the file with
+workbooks for the Import & Export page. Both use the existing export permission
+class and are restricted to active Technicians by the global EMS access policy.
+Both build the file with
 `equipmanager.excel.excel_response()`, which writes text that starts with `=`, `+`, `-`,
 or `@` as literal text, and both return `Cache-Control: no-store`. Neither accepts filters.
 

@@ -26,3 +26,40 @@ def test_role_migration_assigns_administrator_to_existing_users():
     finally:
         executor = MigrationExecutor(connection)
         executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('existing_role', [None, 'TECHNICIAN', 'ADMINISTRATOR'])
+def test_technician_setup_migration(existing_role):
+    old_target = [('users', '0003_loginfailurewindow')]
+    new_target = [('users', '0004_techniciansetupstate')]
+
+    executor = MigrationExecutor(connection)
+
+    try:
+        executor.migrate(old_target)
+        apps = executor.loader.project_state(old_target).apps
+        User = apps.get_model('users', 'User')
+
+        if existing_role:
+            User.objects.create(
+                username='existing-account',
+                role=existing_role,
+                is_active=False,
+            )
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(new_target)
+
+        apps = executor.loader.project_state(new_target).apps
+        SetupState = apps.get_model('users', 'TechnicianSetupState')
+
+        assert SetupState.objects.count() == 1
+        assert SetupState.objects.get(pk=1).initialized == (
+            existing_role == 'TECHNICIAN'
+        )
+
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())

@@ -825,9 +825,8 @@ def test_borrower_detail_status_and_open_loan_count_match_borrower_list(
     assert list_rows["FILTER-GOOD"]["active_loans_count"] == 1
 
 
-@pytest.mark.parametrize("role", ["TECHNICIAN", "ADMINISTRATOR"])
-def test_loan_roles_allowed(db, role):
-    user = get_user_model().objects.create_user(username="loan-reader", role=role)
+def test_technician_can_read_loan_history(db):
+    user = get_user_model().objects.create_user(username="loan-reader", role="TECHNICIAN")
     client = APIClient()
     client.force_login(user)
     response = client.get("/api/loans/")
@@ -839,7 +838,14 @@ def test_loan_anonymous_denied():
     assert APIClient().get("/api/loans/").status_code == 403
 
 
-@pytest.mark.parametrize("role,active", [("FACULTY", True), ("UNKNOWN", True), ("TECHNICIAN", False)])
+@pytest.mark.parametrize(
+    "role,active",
+    [
+        ("FACULTY", True),
+        ("UNKNOWN", True),
+        ("TECHNICIAN", False),
+    ],
+)
 def test_loan_disallowed_users(db, role, active):
     client = APIClient()
     client.force_authenticate(user=SimpleNamespace(is_authenticated=True, is_active=active, role=role))

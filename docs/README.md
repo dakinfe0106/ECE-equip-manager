@@ -187,7 +187,7 @@ DEFAULT_FROM_EMAIL=<your verified sender>
 `.env` is ignored by Git.
 
 `.env.example` is committed and should contain required variable names, but not real secrets.
-Forgot-password email delivery needs your own SMTP provider values in the ignored `.env`; never commit them. The application does not print reset links to the console. Reset links expire after one hour. During deployment, run `python manage.py create_initial_technician` interactively once to provision the first active Technician account; do not pass credentials as command-line arguments. Schedule `python manage.py prune_expired_login_windows` daily to clean up failed-login tracking rows.
+Forgot-password email delivery needs your own SMTP provider values in the ignored `.env`; never commit them. The application does not print reset links to the console. Reset links expire after one hour. During deployment, run `python manage.py create_initial_technician` interactively once to provision the first active Technician account; do not pass credentials as command-line arguments. The command refuses to run if any Technician account already exists. Create and manage subsequent accounts through the Technician Accounts page; recover an inactive account through the controlled deployment administration process. Schedule `python manage.py prune_expired_login_windows` daily to clean up failed-login tracking rows.
 
 ## 4. Generate a Django secret key
 
@@ -378,7 +378,7 @@ The configured frontend stack includes:
 - ESLint
 - Vitest
 
-Vitest is configured as the frontend test runner. Tailwind CSS is configured in `vite.config.ts` and imported in `src/index.css`; existing global CSS is in its base layer. React Router uses `BrowserRouter` with routes defined in `src/AppRoutes.tsx`. `/login`, `/forgot-password`, and `/reset-password` are public; `/` shows the live dashboard; `/assets` provides inventory management and category/type archive and restore through Manage Categories & Types; `/borrowers` provides borrower management and annual authorization reconciliation; `/loans` provides loan history, checkout, returns, extensions, search, filters, and borrower/asset-specific history; `/maintenance` provides maintenance workflows and exact asset history; `/analytics` shows authenticated analytics reports; and `/import-export` provides annual borrower-list and equipment spreadsheet imports plus inventory/lending exports for Technicians and Administrators. `/users` provides active-Technician account management, including creation, permitted edits to other technicians, deactivation, and restoration; `/settings` provides profile and password self-service for the signed-in Technician. Username and role remain read-only in account edits. Faculty can view analytics and inventory but do not have management actions. Asset creation is available behind the login check. Unknown paths show a fallback. Interactive authentication tests use jsdom and Testing Library; API tests use MSW.
+Vitest is configured as the frontend test runner. Tailwind CSS is configured in `vite.config.ts` and imported in `src/index.css`; existing global CSS is in its base layer. React Router uses `BrowserRouter` with routes defined in `src/AppRoutes.tsx`. `/login`, `/forgot-password`, and `/reset-password` are public; only active Technicians can sign in to the EMS. `/` shows the live dashboard; `/assets` provides inventory management and category/type archive and restore through Manage Categories & Types; `/borrowers` provides borrower management and annual authorization reconciliation; `/loans` provides loan history, checkout, returns, extensions, search, filters, and borrower/asset-specific history; `/maintenance` provides maintenance workflows and exact asset history; `/analytics` shows analytics reports; and `/import-export` provides annual borrower-list and equipment spreadsheet imports plus inventory/lending exports. `/users` provides active-Technician account management, including creation, permitted edits to other technicians, deactivation, and restoration; `/settings` provides profile and password self-service for the signed-in Technician. Username and role remain read-only in account edits. Faculty and Administrator application roles cannot access EMS pages or protected APIs. Django deployment administration is separate and requires Django staff/superuser privileges. Asset creation is available behind the login check. Unknown paths show a fallback. Interactive authentication tests use jsdom and Testing Library; API tests use MSW.
 
 After pulling tooling changes, run `npm ci` from `frontend/`. No separate Tailwind or Router setup is needed per developer. Use Tailwind classes for component styling and React Router links for internal navigation. When deploying the frontend, configure the host to serve `index.html` for client-side routes while keeping `/api/` requests routed to Django.
 
@@ -425,7 +425,7 @@ npm run dev
 
 Open `http://localhost:5173/login`. Sign in with an existing Django account. To create a local account, run `python manage.py createsuperuser` from `server/equipmanager/` with the backend virtual environment active. No demo credentials are included. Successful login opens the requested application page or `/assets`; refreshing preserves the session. Use **Sign out** in the sidebar to end it.
 
-For frontend-only verification, `npm test -- --run` includes mocked login/session tests. These do not replace testing the running React and Django applications together. Username/password accounts are managed through Django admin; registration, password reset, SSO, and role-management screens are outside this feature.
+For frontend-only verification, `npm test -- --run` includes mocked login/session tests. These do not replace testing the running React and Django applications together. The first active Technician is provisioned with the management command documented in [Backend.md](Backend.md#authentication-and-authorization). Subsequent Technician accounts are managed in the EMS; Django admin is reserved for deployment administration. Registration, SSO, and application-role management screens are not available in the EMS.
 
 ## Verify the Frontend Is Connected to the Backend
 
@@ -457,7 +457,7 @@ The response must include the header `Access-Control-Allow-Origin: http://localh
 
 **4. Automated checks.** `server/equipmanager/tests/test_health.py` verifies the response and CORS header through Django's test client. It runs with `python -m pytest` and in CI. The frontend's MSW tests exercise the API client with mocked HTTP responses; they do not verify connectivity to a running backend.
 
-Protected DRF endpoints require a logged-in Django session (see [Authentication](Architecture.md#9-authentication-and-authorization)) and return `403` for unauthenticated requests with the current configuration. The inventory app provides category and equipment-type lookups and asset list, create, and update routes. The lending app provides borrower list/create/detail/update and damage-flag endpoints, plus loan history, checkout, returns, and extensions. Maintenance provides role-protected record list/create/detail/update/completion and technician lookup endpoints. `/api/health/` is public and is the endpoint to use for connection checks.
+Protected DRF endpoints require a logged-in active Technician session (see [Authentication](Architecture.md#9-authentication-and-authorization)) and return `403` for unauthenticated or non-Technician requests with the current configuration. The inventory app provides category and equipment-type lookups and asset list, create, and update routes. The lending app provides borrower list/create/detail/update and damage-flag endpoints, plus loan history, checkout, returns, and extensions. Maintenance provides record list/create/detail/update/completion and technician lookup endpoints. `/api/health/` is public and is the endpoint to use for connection checks.
 
 ---
 
@@ -470,6 +470,8 @@ http://localhost:8000/api/
 ```
 
 All endpoints live under `/api/` and end with a trailing slash.
+
+Only active Technicians can access protected EMS endpoints. This global access boundary takes precedence over any narrower per-operation role wording in the endpoint descriptions below. Public authentication, password-reset, and health endpoints are explicitly identified.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -561,7 +563,7 @@ Once a protected endpoint exists, opening it without a logged-in session returns
 
 1. Create a local admin account once with `python manage.py createsuperuser`.
 2. Log in at `http://localhost:5173/login` with that account.
-3. In the same browser, open an implemented endpoint, for example `http://localhost:8000/api/assets/`. Django REST Framework shows an interactive page where you can read data and send permitted requests. Django admin remains available at `http://localhost:8000/admin/` for administrative account management.
+3. In the same browser, sign in as an active Technician and open an implemented endpoint, for example `http://localhost:8000/api/assets/`. Django REST Framework shows an interactive page where you can read data and send permitted requests. Django admin remains available at `http://localhost:8000/admin/` for deployment administration by Django staff/superusers.
 
 Use the same host for both steps. Cookies for `localhost` and `127.0.0.1` are separate, so logging in on one does not log you in on the other.
 
@@ -865,15 +867,14 @@ Both test runners must discover tests and pass. An empty suite fails CI, includi
 
 ### Assigning application roles
 
-Apply migration `users.0002` with `python manage.py migrate` before using the updated authentication API. It assigns `ADMINISTRATOR` to all existing accounts, matching the confirmed current dataset, without changing their Django staff/superuser flags. New users require an explicit `TECHNICIAN`, `FACULTY`, or `ADMINISTRATOR` role; there is no default. Select the role in Django admin when adding or editing a user. `python manage.py createsuperuser` also prompts for the role (enter its uppercase stored value).
+Apply migration `users.0002` with `python manage.py migrate` before using the updated authentication API. It assigns `ADMINISTRATOR` to all existing accounts, matching the confirmed current dataset, without changing their Django staff/superuser flags. New users require an explicit `TECHNICIAN`, `FACULTY`, or `ADMINISTRATOR` role; there is no default. Only active Technician accounts can access the EMS; Faculty and Administrator roles are not EMS access roles. Select roles in Django admin only for deployment administration. `python manage.py createsuperuser` also prompts for the role (enter its uppercase stored value).
 
-Login and `/api/auth/me/` return `role` and `role_label` for the sidebar. Inventory endpoints allow all three roles to read; only Technicians and Administrators may create, change, or delete inventory. Django enforces this policy regardless of frontend visibility. Django admin still requires staff status, and assigning the Administrator role alone does not grant it.
+Login and `/api/auth/me/` return `role` and `role_label` for the sidebar. Only active Technicians can sign in or access protected EMS APIs; existing sessions are denied when an account is deactivated or its role is changed. Django enforces this policy regardless of frontend visibility. Django admin still requires staff status, and assigning any application role alone does not grant it.
 
 
 ## Analytics reporting
 
-Analytics is read-only and available to active Technicians, Faculty, and
-Administrators using Django session authentication. Inventory owns
+Analytics is read-only and available to active Technicians using Django session authentication. Inventory owns
 `GET /api/analytics/availability-summary/`; lending owns `GET /api/analytics/options/`
 and `GET /api/analytics/lending/`. Lending also provides
 `GET /api/analytics/exports/` for selected reports in one Excel workbook.
@@ -910,3 +911,48 @@ or applied filters change, and on error retry. Changing a filter control alone
 does not fetch until Apply Filters is used. Downloads fetch fresh data separately.
 The page does not poll or refresh on browser-window focus. See
 [refresh behavior](UI-Design.md#analytics-data-refresh) for details.
+
+
+### First Technician initialization and recovery
+
+After applying database migrations, an authorized deployment operator
+creates the first EMS Technician account using:
+
+    python manage.py create_initial_technician
+
+Credentials are entered interactively. Passwords are not echoed or
+stored in plaintext. The account is an ordinary active Technician
+with the same EMS permissions as other active Technicians.
+
+Initialization is restricted to authorized server operators.
+There is no public initialization endpoint or separate React
+administrator dashboard.
+
+A persistent database record prevents repeated initialization,
+including after account deletion. Account creation and initialization
+are committed in one transaction with a database row lock.
+
+Existing installations containing Technician accounts are marked
+as initialized during migration.
+
+#### Emergency recovery
+
+If Technician access is lost, an authorized deployment operator
+must verify the recovery request, back up the database, and use
+restricted Django administration to restore an existing Technician
+account or reset its password.
+
+For password recovery of an existing account:
+
+    python manage.py changepassword <technician_username>
+
+Restore the existing account rather than deleting or replacing it,
+preserving its related history. Do not grant staff or superuser
+privileges to an ordinary EMS Technician.
+
+If no Technician record remains, an authorized deployment operator
+must perform controlled account recovery through restricted Django
+administration, documenting the reason and actions taken.
+
+Do not reset or delete the initialization-state record to bypass
+the one-time setup restriction.

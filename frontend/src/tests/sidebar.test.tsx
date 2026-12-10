@@ -22,13 +22,13 @@ function pageHtml(path: string, role: CurrentUser['role'] = 'TECHNICIAN') {
 
 describe('Sidebar navigation', () => {
   it.each([
-    ['ADMINISTRATOR', ['Dashboard', 'Assets', 'Lending', 'Borrowers', 'Maintenance', 'Analytics', 'Import & Export']],
+    ['ADMINISTRATOR', []],
     ['TECHNICIAN', ['Dashboard', 'Assets', 'Lending', 'Borrowers', 'Maintenance', 'Analytics', 'Import & Export', 'Settings', 'Technician Accounts']],
-    ['FACULTY', ['Dashboard', 'Assets', 'Analytics']],
+    ['FACULTY', []],
   ] as const)('shows the documented navigation for %s', (role, labels) => {
     render(<MemoryRouter>{withAuth(<Sidebar />, authFor(role))}</MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(nav).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(labels)
+    expect(within(nav).queryAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(labels)
     expect(screen.queryByRole('group', { name: 'Technician management' }) !== null).toBe(role === 'TECHNICIAN')
     expect(screen.getByRole('link', { name: 'ECE Equipment Manager home' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
@@ -36,11 +36,11 @@ describe('Sidebar navigation', () => {
 
   it('highlights the current page and shows the first two letters of the name', () => {
     render(<MemoryRouter initialEntries={['/borrowers']}>{withAuth(<Sidebar />, {
-      ...authFor('ADMINISTRATOR'), user: { ...technicianAuth.user!, role: 'ADMINISTRATOR', first_name: 'Admin', last_name: 'User' },
+      ...authFor('TECHNICIAN'), user: { ...technicianAuth.user!, role: 'TECHNICIAN', first_name: 'Tech', last_name: 'User' },
     })}</MemoryRouter>)
     expect(screen.getByRole('link', { name: 'Borrowers' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBeNull()
-    expect(screen.getByText('AD')).toBeTruthy()
+    expect(screen.getByText('TE')).toBeTruthy()
   })
 })
 
@@ -66,7 +66,8 @@ describe('Demo page routes', () => {
     expect(within(container).queryByText('This page is still in progress.')).toBeNull()
   })
 
-  it.each(['TECHNICIAN', 'ADMINISTRATOR'] as const)('renders the Import & Export page for %s', (role) => {
+  it('renders the Import & Export page for Technicians', () => {
+    const role = 'TECHNICIAN'
     const html = pageHtml('/import-export', role)
     const container = document.createElement('div')
     container.innerHTML = html
@@ -83,17 +84,22 @@ describe('Demo page routes', () => {
     expect(html).not.toContain('This page is still in progress.')
   })
 
-  it.each(['TECHNICIAN', 'ADMINISTRATOR'] as const)(
-    'renders the API-backed Borrowers page for %s',
+  it.each(['ADMINISTRATOR', 'FACULTY'] as const)(
+    'denies %s direct access to all EMS routes',
     (role) => {
-      const html = pageHtml('/borrowers', role)
-
-      expect(html).toContain('>Borrowers</h1>')
-      expect(html).toContain('Loading borrower records')
-      expect(html).toContain('href="/borrowers"')
-      expect(html).not.toContain('This page is still in progress.')
+      for (const path of ['/', '/assets', '/borrowers', '/loans', '/maintenance', '/analytics', '/import-export', '/settings', '/users']) {
+        expect(pageHtml(path, role)).toContain('Access denied')
+      }
     },
   )
+
+  it('renders the API-backed Borrowers page for Technicians', () => {
+    const html = pageHtml('/borrowers', 'TECHNICIAN')
+    expect(html).toContain('>Borrowers</h1>')
+    expect(html).toContain('Loading borrower records')
+    expect(html).toContain('href="/borrowers"')
+    expect(html).not.toContain('This page is still in progress.')
+  })
 
   it('allows Technicians to access technician account management', () => {
     expect(pageHtml('/users', 'TECHNICIAN')).toContain('Technician Accounts')
@@ -104,10 +110,9 @@ describe('Demo page routes', () => {
     expect(pageHtml('/users', 'ADMINISTRATOR')).toContain('Access denied')
   })
 
-  it('allows Faculty to view the Analytics page', () => {
+  it('denies Faculty access to the Analytics page', () => {
     const html = pageHtml('/analytics', 'FACULTY')
-    expect(html).toContain('Loading analytics')
-    expect(html).not.toContain('Access denied')
+    expect(html).toContain('Access denied')
     expect(html).not.toContain('This page is still in progress.')
   })
 

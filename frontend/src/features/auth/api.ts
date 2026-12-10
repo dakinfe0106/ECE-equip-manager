@@ -11,12 +11,14 @@ export interface CurrentUser {
 }
 
 export function hasPermission(user: CurrentUser | null, permission: string): boolean {
+  if (user?.role !== 'TECHNICIAN') return false
+
   if (
     permission === 'lending.view_borrower'
     || permission === 'lending.view_loan'
     || permission === 'lending.add_loan'
   ) {
-    return user?.role === 'TECHNICIAN' || user?.role === 'ADMINISTRATOR'
+    return true
   }
 
   const inventoryMatch =
@@ -26,26 +28,7 @@ export function hasPermission(user: CurrentUser | null, permission: string): boo
   const maintenanceMatch =
     /^maintenance\.(view|add|change)_maintenancerecord$/.exec(permission)
 
-  if (inventoryMatch) {
-    const [, action] = inventoryMatch
-    if (action === 'view') {
-      return (
-        user?.role === 'TECHNICIAN'
-        || user?.role === 'FACULTY'
-        || user?.role === 'ADMINISTRATOR'
-      )
-    }
-    return (
-      (action === 'add' || action === 'change' || action === 'delete')
-      && (user?.role === 'TECHNICIAN' || user?.role === 'ADMINISTRATOR')
-    )
-  }
-
-  if (maintenanceMatch) {
-    return user?.role === 'TECHNICIAN' || user?.role === 'ADMINISTRATOR'
-  }
-
-  return false
+  return Boolean(inventoryMatch || maintenanceMatch)
 }
 
 export class AuthError extends Error {

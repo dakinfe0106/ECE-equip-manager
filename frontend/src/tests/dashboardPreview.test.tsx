@@ -50,7 +50,7 @@ function mockRequests({
   })
 }
 
-function renderDashboard(role: CurrentUser['role'] = 'ADMINISTRATOR', fullApp = false) {
+function renderDashboard(role: CurrentUser['role'] = 'TECHNICIAN', fullApp = false) {
   return render(
     <MemoryRouter>{withAuth(fullApp ? <AppRoutes /> : <DashboardPage />, {
       ...technicianAuth, user: { ...technicianAuth.user!, role },
@@ -154,7 +154,7 @@ describe('Dashboard inventory', () => {
 
   it('shows the authorization-specific error on a 403', async () => {
     mockRequests({ inventory: () => new Response(null, { status: 403 }) })
-    renderDashboard('FACULTY')
+    renderDashboard('TECHNICIAN')
     expect((await screen.findByRole('alert')).textContent).toContain('You are not authorized to view the dashboard.')
   })
 
@@ -175,7 +175,7 @@ describe('Dashboard inventory', () => {
       .mockImplementationOnce(() => Response.json({ ...summary, available_assets: 309, on_loan_assets: 76 }))
     const loans = vi.fn(() => Response.json([]))
     mockRequests({ inventory, loans })
-    renderDashboard('ADMINISTRATOR', true)
+    renderDashboard('TECHNICIAN', true)
 
     await availability(425)
     expect(inventory).toHaveBeenCalledTimes(1)
@@ -193,7 +193,7 @@ describe('Dashboard inventory', () => {
 })
 
 describe('Dashboard lending', () => {
-  it.each(['ADMINISTRATOR', 'TECHNICIAN'] as const)('renders live overdue, upcoming, and recent records for %s', async (role) => {
+  it('renders live overdue, upcoming, and recent records for Technicians', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 9, 29, 23, 45))
     const recent = [
@@ -210,7 +210,7 @@ describe('Dashboard lending', () => {
       loans: () => Response.json(recent),
       overdue: () => Response.json([recent[0], recent[6]]),
     })
-    renderDashboard(role)
+    renderDashboard()
     expect(await card('Overdue Loans').findByText('2')).toBeTruthy()
     expect(card('Overdue Loans').getByRole('link').getAttribute('href')).toBe('/loans?status=overdue')
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/loans/?status=overdue'), { credentials: 'include' })
@@ -258,15 +258,13 @@ describe('Dashboard lending', () => {
     expect(await card('Overdue Loans').findByText('0')).toBeTruthy()
   })
 
-  it('limits Faculty to inventory and skips lending requests', async () => {
+  it('shows lending previews for active Technicians', async () => {
     const fetchSpy = mockRequests()
-    renderDashboard('FACULTY')
+    renderDashboard()
     await availability(425)
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('article', { name: 'Overdue Loans' })).toBeNull()
-    expect(screen.queryByRole('region', { name: 'Upcoming returns' })).toBeNull()
-    expect(screen.queryByRole('region', { name: 'Recent lending activity' })).toBeNull()
-    expect(card('Assets On Loan').queryByRole('link')).toBeNull()
-    expect(card('Under Maintenance').queryByRole('link')).toBeNull()
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/loans/'), { credentials: 'include' })
+    expect(screen.getByRole('article', { name: 'Overdue Loans' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Upcoming returns' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Recent lending activity' })).toBeTruthy()
   })
 })

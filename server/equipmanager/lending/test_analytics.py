@@ -20,7 +20,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def client():
     user = get_user_model().objects.create_user(
-        username='analytics-test', password='synthetic-password', role='FACULTY'
+        username='analytics-test', password='synthetic-password', role='TECHNICIAN'
     )
     client = APIClient()
     client.force_login(user)
@@ -99,13 +99,22 @@ def test_reports_require_session_and_are_read_only(client, path):
     assert client.post(url, {}, format='json').status_code == 405
 
 
-@pytest.mark.parametrize('role', ['TECHNICIAN', 'ADMINISTRATOR', 'FACULTY'])
-def test_all_application_roles_can_read(role):
+def test_technicians_can_read_analytics():
+    role = 'TECHNICIAN'
     user = get_user_model().objects.create_user(username=role, role=role)
     client = APIClient()
     client.force_login(user)
     for path in ('options', 'lending', 'availability-summary'):
         assert client.get(f'/api/analytics/{path}/').status_code == 200
+
+
+@pytest.mark.parametrize('role', ['ADMINISTRATOR', 'FACULTY'])
+def test_non_technicians_cannot_read_analytics(role):
+    user = get_user_model().objects.create_user(username=role, role=role)
+    client = APIClient()
+    client.force_login(user)
+    for path in ('options', 'lending', 'availability-summary'):
+        assert client.get(f'/api/analytics/{path}/').status_code == 403
 
 
 def test_availability_status_counts_and_filters(client, records):
@@ -189,7 +198,7 @@ def test_denies_unsupported_or_inactive_users(role, is_active):
 @pytest.mark.django_db(transaction=True)
 def test_analytics_over_real_http_with_csrf_and_session(live_server, records):
     get_user_model().objects.create_user(
-        username='http-analytics-test', password='synthetic-http-password', role='FACULTY'
+        username='http-analytics-test', password='synthetic-http-password', role='TECHNICIAN'
     )
     # Use an isolated test database and actual HTTP, not mocked API responses.
     opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))

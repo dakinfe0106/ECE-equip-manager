@@ -46,11 +46,8 @@ def assert_original_loan(data):
     assert Loan.objects.get(pk=data.loan.pk).expected_return_date == date(2026, 11, 16)
 
 
-@pytest.mark.parametrize("role", ["TECHNICIAN", "ADMINISTRATOR"])
-def test_extension_success_response_and_history_unchanged(extension_data, role):
+def test_extension_success_response_and_history_unchanged(extension_data):
     data = extension_data
-    data.user.role = role
-    data.user.save(update_fields=["role"])
     before = Loan.objects.values().get(pk=data.loan.pk)
     asset_before = Asset.objects.values().get(pk=data.loan.asset_id)
     borrower_before = Borrower.objects.values().get(pk=data.loan.borrower_id)

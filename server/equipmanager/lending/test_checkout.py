@@ -95,11 +95,8 @@ def test_checkout_allows_equipment_without_certification_requirements(checkout_d
     assert post_checkout(checkout_data).status_code == 201
 
 
-@pytest.mark.parametrize("role", ["TECHNICIAN", "ADMINISTRATOR"])
-def test_checkout_success_and_get_regression(checkout_data, role):
+def test_checkout_success_and_get_regression(checkout_data):
     data = checkout_data
-    data.technician.role = role
-    data.technician.save(update_fields=["role"])
     response = post_checkout(data)
     assert response.status_code == 201
     loan = Loan.objects.get()

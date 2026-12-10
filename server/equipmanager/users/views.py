@@ -68,7 +68,7 @@ class Login(APIView):
         serializer.is_valid(raise_exception=True)
         key = login_failure_key(request, serializer.validated_data['username'])
         user = None if login_is_locked(key) else authenticate(request=request, **serializer.validated_data)
-        if user is None:
+        if user is None or user.role != User.Role.TECHNICIAN:
             record_login_failure(key)
             return Response(
                 {'non_field_errors': ['Incorrect username or password.']}, status=400

@@ -24,7 +24,7 @@ export default function AppRoutes() {
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-      <Route element={<RequireAuth />}>
+      <Route element={<RequireAuth roles={['TECHNICIAN']} />}>
         <Route element={<App />}>
           <Route element={<RequireAuth permission="inventory.view_asset" />}>
             <Route path="/" element={<DashboardPage />} />
@@ -49,14 +49,14 @@ export default function AppRoutes() {
 
           <Route
             element={
-              <RequireAuth roles={['ADMINISTRATOR', 'TECHNICIAN']} />
+              <RequireAuth roles={['TECHNICIAN']} />
             }
           >
             <Route path="/loans" element={<LendingPage />} />
             <Route path="/import-export" element={<ImportExportPage />} />
           </Route>
 
-          <Route element={<RequireAuth roles={['ADMINISTRATOR', 'TECHNICIAN', 'FACULTY']} />}>
+          <Route element={<RequireAuth roles={['TECHNICIAN']} />}>
             <Route path="/analytics" element={<AnalyticsPage />} />
           </Route>
 

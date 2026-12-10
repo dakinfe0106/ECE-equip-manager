@@ -87,7 +87,7 @@ describe('Maintenance permissions', () => {
     const faculty = { ...technician!, role: 'FACULTY' as const }
 
     expect(hasPermission(technician, 'maintenance.view_maintenancerecord')).toBe(true)
-    expect(hasPermission(administrator, 'maintenance.add_maintenancerecord')).toBe(true)
+    expect(hasPermission(administrator, 'maintenance.add_maintenancerecord')).toBe(false)
     expect(hasPermission(faculty, 'maintenance.view_maintenancerecord')).toBe(false)
   })
 })

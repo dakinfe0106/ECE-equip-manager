@@ -179,33 +179,20 @@ describe('Borrowers route', () => {
     expect(html).not.toContain('Page not found')
   })
 
-  it('denies Faculty access and hides borrower navigation', () => {
-    const facultyAuth = {
+  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access and hides borrower navigation', (role) => {
+    const nonTechnicianAuth = {
       ...technicianAuth,
       user: {
         ...technicianAuth.user!,
-        role: 'FACULTY' as const,
-        role_label: 'Faculty',
+        role,
+        role_label: role === 'FACULTY' ? 'Faculty' : 'Administrator',
       },
     }
-    const html = renderAtBorrowers(facultyAuth)
+    const html = renderAtBorrowers(nonTechnicianAuth)
 
     expect(html).toContain('Access denied')
     expect(html).not.toContain('href="/borrowers"')
     expect(html).not.toContain('Loading borrower records')
-  })
-
-  it('allows Administrator access', () => {
-    const adminAuth = {
-      ...technicianAuth,
-      user: {
-        ...technicianAuth.user!,
-        role: 'ADMINISTRATOR' as const,
-        role_label: 'Administrator',
-      },
-    }
-
-    expect(renderAtBorrowers(adminAuth)).toContain('Loading borrower records')
   })
 })
 

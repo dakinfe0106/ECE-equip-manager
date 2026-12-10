@@ -128,7 +128,7 @@ list.
 | resolved_at        | timestamp    | **Yes**  | Required when resolved |
 | resolution_reason  | varchar(1000)| No       | Empty while unresolved; trimmed, nonempty when resolved |
 
-Only a technician-confirmed reviewed negligent incident can be recorded. Damaged returns do not automatically create incidents. Resolution preserves the incident row and requires an authenticated Technician or Administrator and a reason; the resolver is recorded from the authenticated request and cannot be supplied by the client.
+Only a technician-confirmed reviewed negligent incident can be recorded. Damaged returns do not automatically create incidents. Resolution preserves the incident row and requires an active Technician and a reason; the resolver is recorded from the authenticated request and cannot be supplied by the client.
 
 ### DamageFlagEditAudit
 
@@ -199,7 +199,7 @@ soft-deleted. Return-condition choices are also enforced by a database check.
 | actual_return_date   | date        | **Yes**  | `NULL` while active; if populated, ≥ checkout_date      |
 | return_condition     | varchar(20) | **Yes**  | `NULL` while active; `Intact` / `Damaged` when returned |
 
-**Constraints:** One active loan per asset, enforced with a partial unique constraint on `asset_id` where `actual_return_date IS NULL`. Enforce that `actual_return_date` and `return_condition` are either both `NULL` or both populated. Technicians and Administrators may change `expected_return_date` on an active loan via `PATCH /api/loans/<loan_id>/`. The date may be earlier than, equal to, or later than the current expected return date, and must be on or after `checkout_date`. Returned loans cannot be changed. The service locks the Loan row and saves only the expected date atomically, preserving checkout history, return history, and the borrower and asset associations. This requires no schema change.
+**Constraints:** One active loan per asset, enforced with a partial unique constraint on `asset_id` where `actual_return_date IS NULL`. Enforce that `actual_return_date` and `return_condition` are either both `NULL` or both populated. Active Technicians may change `expected_return_date` on an active loan via `PATCH /api/loans/<loan_id>/`. The date may be earlier than, equal to, or later than the current expected return date, and must be on or after `checkout_date`. Returned loans cannot be changed. The service locks the Loan row and saves only the expected date atomically, preserving checkout history, return history, and the borrower and asset associations. This requires no schema change.
 
 ### MaintenanceRecord
 
@@ -232,7 +232,7 @@ SystemUser is the logical record for people who sign in to the application. It i
 | role         | varchar(20)  | No       | `TECHNICIAN`, `FACULTY`, `ADMINISTRATOR` |
 | is_active    | boolean      | No       | Django `AbstractUser`; default `True`     |
 
-Other inherited `AbstractUser` authentication and administration fields are omitted. `Borrower.unb_id` identifies borrowers independently of technician account usernames. The approved Technician, Faculty, and Administrator access roles are stored in `users.User.role`. The backend enforces the role policy for each protected operation; a role label alone is never authorization.
+Other inherited `AbstractUser` authentication and administration fields are omitted. `Borrower.unb_id` identifies borrowers independently of technician account usernames. Technician, Faculty, and Administrator application roles are stored in `users.User.role`; only active Technicians receive EMS access. The backend enforces the role policy for each protected operation; a role label alone is never authorization.
 
 ### LoginFailureWindow
 
@@ -305,7 +305,7 @@ is required.
 ### Import, reporting, retention
 
 - Annual borrower authorization is imported through `POST /api/borrowers/annual-import/`.
-  Technician and Administrator roles may upload comma-separated `.txt` or `.csv`
+  Active Technicians may upload comma-separated `.txt` or `.csv`
   files with the exact header `ID,Username,Year`. IDs match `Borrower.unb_id`;
   usernames are stored on roster entries and borrower names are not overwritten.
   Duplicate IDs in a file, malformed rows, mixed years, invalid years, and listed
@@ -339,7 +339,7 @@ is required.
 
 ## 5. Permissions scope
 
-Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only authorized personnel may access the web application; temporary staff access must be revocable. **Working policy:** Technicians manage inventory, borrowers, loans, certifications, and maintenance; Faculty may view inventory and analytics; Administrators retain their existing permissions on other application areas. Per the client clarification, account self-service and technician-account management are available only to active Technicians, and all Technicians have equal access there. These account-area rules do not change other page permissions. Technicians can create, deactivate, and restore other Technician accounts but cannot deactivate themselves; deactivation sets `users.User.is_active = false`, restoration reactivates the existing account, and both preserve all foreign-key history. Deactivation cannot disable the last active Technician. Deployment creates the first active Technician with the interactive `create_initial_technician` management command; no additional role or database field is introduced. The current implementation stores each role on `users.User.role`; available inventory endpoints allow all roles to read and only Technicians and Administrators to create, change, or delete inventory. Enforce each role's policy server-side.
+Three roles are stored: **Technician**, **Faculty**, and **Administrator**. The confirmed client access policy is that only active Technicians may use the EMS frontend or its protected APIs; all active Technicians have equal application access. Faculty and Administrator application roles do not grant EMS access. Django deployment administration remains separate and requires Django staff/superuser privileges; assigning an application role does not grant those privileges. Temporary Technician access must be revocable. Technician self-service and Technician-account management are available only to active Technicians. Technicians can create, deactivate, and restore other Technician accounts but cannot deactivate themselves; deactivation sets `users.User.is_active = false`, restoration reactivates the existing account, and both preserve all foreign-key history. Deactivation cannot disable the last active Technician. Deployment creates the first Technician with the interactive `create_initial_technician` management command; the command refuses to run if any Technician account already exists or initialization was previously completed. A persistent singleton TechnicianSetupState record tracks initialization. No additional application role is introduced. Enforce the global active-Technician boundary server-side as well as in frontend routes.
 
 ## 6. Implementation and migrations
 
@@ -353,8 +353,8 @@ Three roles are approved: **Technician**, **Faculty**, **Administrator**. Only a
 
 ## Analytics reporting
 
-Analytics is read-only and available to active Technicians, Faculty, and
-Administrators using Django session authentication. Inventory owns
+Analytics is read-only and available to active Technicians using Django session
+authentication. Inventory owns
 `GET /api/analytics/availability-summary/`; lending owns `GET /api/analytics/options/`
 and `GET /api/analytics/lending/`. Read-only Excel exports use
 `GET /api/analytics/exports/` and reuse these calculations.

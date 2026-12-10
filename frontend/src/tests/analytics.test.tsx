@@ -31,13 +31,19 @@ function page() {
   return render(<MemoryRouter initialEntries={['/analytics?year=2025']}><AnalyticsPage /></MemoryRouter>)
 }
 describe('Analytics', () => {
-  it.each(['FACULTY', 'TECHNICIAN', 'ADMINISTRATOR'] as const)('routes %s to the real page', async role => {
+  it('routes active Technicians to the real page', async () => {
     prepare()
     render(<MemoryRouter initialEntries={['/analytics']}>
-      {withAuth(<AppRoutes />, { ...technicianAuth, user: { ...technicianAuth.user!, role } })}
+      {withAuth(<AppRoutes />)}
     </MemoryRouter>)
     expect(await screen.findByRole('heading', { name: 'Analytics' })).toBeTruthy()
     expect(await screen.findByText('Available: 3 · On loan: 1 · Under maintenance: 0 · Retired: 0')).toBeTruthy()
+  })
+  it.each(['FACULTY', 'ADMINISTRATOR'] as const)('denies %s access to Analytics', async role => {
+    render(<MemoryRouter initialEntries={['/analytics']}>
+      {withAuth(<AppRoutes />, { ...technicianAuth, user: { ...technicianAuth.user!, role } })}
+    </MemoryRouter>)
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeTruthy()
   })
   it('applies and resets filters, switches reports, and opens export choices', async () => {
     const fetchReport = prepare()
